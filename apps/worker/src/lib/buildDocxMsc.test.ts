@@ -645,6 +645,65 @@ describe('buildReportDocxMsc — template values and dynamic content', () => {
       expect(text).toContain(expected);
     expect(text).not.toContain('1,250.000');
   });
+  it('prints the pumping rate in 3.5 and the two independent flowmeter comparisons in 3.7', async () => {
+    const xml = await xmlOf({
+      data: {
+        sludge_disposed: 38.25,
+        retained_chief: 73.75,
+        retained_after_discharge: 78.9,
+        sludge_pumping_rate: 24.5,
+        sludge_rate_surveyor: 4.77,
+        consumption_surveyor: 2270.3,
+        flowmeter_logbook_total: 2262.63,
+        flowmeter_total: 512.125,
+        flowmeter_difference: -1750.505,
+        flowmeter_accuracy: -341.81,
+        flowmeter_surveyor_total: 511.495,
+        consumption_flowmeter_difference: -1758.809,
+        consumption_flowmeter_percentage: -343.86,
+      },
+      numberFormats: { sludge_pumping_rate: 2, sludge_rate_surveyor: 2 },
+    });
+    const lines = paragraphs(xml).map(textOf);
+    const disposal = lines.indexOf('Sludge Disposal');
+    const production = lines.indexOf('Sludge Rate Production');
+    const flowmeters = lines.indexOf('Consumption X Flowmeters');
+    expect(lines.slice(disposal + 1, production)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/Quantity disposed.*38\.250/),
+        expect.stringMatching(/Quantity retained.*73\.750.*78\.900/),
+        expect.stringMatching(/Pumping rate.*24\.50 m³\/h/),
+      ]),
+    );
+    expect(lines.slice(production + 1, flowmeters)).toContainEqual(
+      expect.stringMatching(/Sludge rate production.*4\.77 % \(Surveyor figures\)/),
+    );
+    expect(lines.slice(flowmeters + 1, flowmeters + 10)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/Logbook.*2,262\.630.*Soundings.*2,270\.300/),
+        expect.stringMatching(/Flowmeters.*512\.125.*Flowmeters.*511\.495/),
+        expect.stringMatching(/Dif.*-1,750\.505.*-341\.81.*Dif.*-1,758\.809.*-343\.86/),
+      ]),
+    );
+  });
+
+  it('prints an explicit zero for pumping and leaves missing surveyor results blank', async () => {
+    const lines = paragraphs(await xmlOf({
+      data: {
+        sludge_pumping_rate: 0,
+        flowmeter_total: 10,
+        consumption_surveyor: 8,
+        flowmeter_surveyor_total: null,
+        consumption_flowmeter_difference: 0,
+        consumption_flowmeter_percentage: null,
+      },
+    })).map(textOf);
+    expect(lines).toContainEqual(expect.stringMatching(/Pumping rate.*0\.000 m³\/h/));
+    expect(lines).toContainEqual(expect.stringMatching(/Flowmeters.*10\.000.*Flowmeters.*— mt/));
+    expect(lines).toContainEqual(expect.stringMatching(/Dif………………….: 0\.000 mt or — %/));
+    expect(textOf(await xmlOf())).not.toContain('Pumping rate');
+  });
+
   it('preserves explicit flowmeter soundings and falls back to surveyor consumption when absent', async () => {
     for (const [soundings, expected] of [
       [981.008, '981.008'],

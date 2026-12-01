@@ -91,16 +91,24 @@ function semanticChecks(spec: ReportSpec): string[] {
   if (!src.fingerprint.sheet) {
     errors.push("Contrato v2: 'source.fingerprint.sheet' é obrigatório.");
   }
+  if (src.legacy_layout?.fingerprints.some((fingerprint) => !fingerprint.sheet)) {
+    errors.push(
+      "Contrato v2: fingerprints de 'source.legacy_layout' precisam de 'sheet'.",
+    );
+  }
 
-  const blocks: [string, Record<string, { sheet?: string }>][] = [
+  const blocks: [string, Record<string, { sheet?: string } | null>][] = [
     ['common', src.common.fields],
   ];
+  if (src.legacy_layout) {
+    blocks.push(['legacy_layout', src.legacy_layout.fields]);
+  }
   for (const [variant, block] of Object.entries(src.by_variant ?? {})) {
     blocks.push([`by_variant › ${variant}`, block.fields]);
   }
   for (const [where, fields] of blocks) {
     for (const [name, field] of Object.entries(fields)) {
-      if (!field.sheet) {
+      if (field && !field.sheet) {
         errors.push(
           `Contrato v2: campo '${name}' (em ${where}) precisa de 'sheet'.`,
         );

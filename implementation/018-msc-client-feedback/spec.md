@@ -42,3 +42,19 @@ O novo relatório de teste `5db77f1c-c00b-44df-8268-22ec328fd5c3` extraiu os 81 
 A migration 0026 cria uma nova spec ativa somente para novos relatórios. Preserva campos com células/abas/âncoras personalizadas e não modifica nenhum relatório existente nem seus valores, documentos ou alocações. Publicar web/worker com suporte a `row_anchor.aliases` antes de aplicar a migration. Não executar o runner completo no banco legado.
 
 O Collabora reescreve os IDs de estilos e numeração ao salvar um Word. Importar os parágrafos fotográficos do modelo sem adaptar suas propriedades deixa a seção sem a numeração esperada e impede a medição do sumário. A sincronização deve usar as propriedades de parágrafo do documento de destino, mantendo sua lista de seções e seus estilos, inclusive para entradas do sumário e Hull acrescentado depois.
+
+## Revisão do cliente de 01/12/2026
+
+| Item do MSC | Campo no Word | Origem na planilha revisada |
+|---|---|---|
+| 3.5 Sludge Disposal | Quantity disposed (m³) | `Sludge!K39` |
+| 3.5 Sludge Disposal | Quantity retained, Ch. Eng. figures (m³) | `Sludge!D37` |
+| 3.5 Sludge Disposal | Quantity retained, Surveyor figures (m³) | `Sludge!I27` |
+| 3.5 Sludge Disposal | Pumping rate (m³/h) | `Sludge!E55` |
+| 3.6 Sludge Rate Production | Sludge rate production, Surveyor figures (%) | `Sludge!D45` |
+| 3.7 Consumption X Flowmeters | Ch. Eng. Figures, na ordem Logbook, Flowmeters, Dif. em mt e Dif. em % | `LOG Audit!E41:E44` |
+| 3.7 Consumption X Flowmeters | Surveyors figures, na ordem Flowmeters, Dif. em mt e Dif. em % | `Sludge!D42:D44` |
+
+As origens vêm das imagens recebidas. Soundings na seção 3.7 usa o consumo do surveyor da seção 3.6. Uma célula nova vazia aparece como travessão, inclusive `Sludge!D44`. Entradas numéricas com formato percentual do Excel são convertidas em pontos percentuais. A precisão da célula e as correções da revisão seguem as regras de exibição do MSC.
+
+A migração 0031 cria uma versão da configuração para novos relatórios. Os rótulos da comparação anterior em `LOG Audit` identificam as planilhas de referência antigas e selecionam seus mapeamentos. A ativação depende da publicação da versão de web e worker que lê esse contrato.

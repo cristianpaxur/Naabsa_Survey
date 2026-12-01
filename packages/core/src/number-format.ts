@@ -13,6 +13,21 @@ function isDisplayDecimals(value: unknown): value is number {
   );
 }
 
+function numericExcelSection(numFmt: string | undefined, value: number): string | undefined {
+  if (!numFmt || !Number.isFinite(value)) return undefined;
+  const { sections, hasNumericCondition } = cleanFormatSections(numFmt);
+  if (hasNumericCondition) return undefined;
+  if (value < 0) return sections[1] ?? sections[0];
+  if (value === 0) return sections[2] ?? sections[0];
+  return sections[0];
+}
+
+export function excelPercentToPoints(value: number, numFmt: string | undefined): number {
+  const section = numericExcelSection(numFmt, value);
+  const percentCount = section?.match(/%/g)?.length ?? 0;
+  return value * 100 ** percentCount;
+}
+
 /**
  * Infere as casas efetivamente exibidas por uma célula numérica do Excel.
  * Retorna `undefined` para formatos gerais, ambíguos ou fora do limite técnico.
@@ -21,17 +36,7 @@ export function inferExcelDisplayDecimals(
   numFmt: string | undefined,
   value: number,
 ): number | undefined {
-  if (!numFmt || !Number.isFinite(value)) return undefined;
-
-  const parsed = cleanFormatSections(numFmt);
-  if (parsed.hasNumericCondition) return undefined;
-  const sections = parsed.sections;
-  const section =
-    value < 0
-      ? (sections[1] ?? sections[0])
-      : value === 0
-        ? (sections[2] ?? sections[0])
-        : sections[0];
+  const section = numericExcelSection(numFmt, value);
   if (!section || section.trim().toLowerCase() === 'general') return undefined;
 
   if (/[eE][+-]?[0#?]/.test(section)) return undefined;

@@ -19,7 +19,7 @@ import type {
   FieldValue,
   NumberFormatMap,
 } from '../types';
-import { inferExcelDisplayDecimals } from '../number-format';
+import { excelPercentToPoints, inferExcelDisplayDecimals } from '../number-format';
 import {
   DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD,
   draftSurveyIntermediateCargo,
@@ -29,6 +29,9 @@ import {
 } from '../draft-survey-intermediate';
 import { resolveFieldValue } from '../resolveFieldValue';
 import { coerceField, isTimeValue, type RawCellValue } from './coerce';
+
+// Keep the detected layout with the extracted values for review and rebuilding.
+const LEGACY_LAYOUT_FIELD = '__legacy_layout';
 
 interface DraftSurveyPhaseTimeSource {
   mirror: string;
@@ -84,6 +87,14 @@ export function extract(
     return { data, numberFormats, tables: {}, issues };
   }
 
+  const legacyLayout = spec.source.legacy_layout?.fingerprints.every((fingerprint) => {
+    const sheet = sheetOf(fingerprint.sheet, spec);
+    const ws = sheet ? workbook.getWorksheet(sheet) : undefined;
+    const raw = ws ? normalizeWorksheetCell(ws.getCell(fingerprint.cell)) : null;
+    return typeof raw === 'string' && raw.trim() === fingerprint.expect;
+  }) ?? false;
+  if (legacyLayout) data[LEGACY_LAYOUT_FIELD] = true;
+
   const cargo = readDraftSurveyIntermediateCargo(workbook, spec);
   if (cargo !== undefined) data[DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD] = cargo;
   const skipIntermediate = cargo !== undefined && !hasDraftSurveyIntermediate(data);
@@ -93,7 +104,7 @@ export function extract(
   // faltar quando todos os seus campos são opcionais e todas as tabelas nela
   // definidas também são opcionais — caso da fase Intermediate do Draft Survey.
   const needed = new Set<string>();
-  for (const [name, field] of collectFields(spec, variant)) {
+  for (const [name, field] of configuredFields(spec, variant, legacyLayout)) {
     if (skipIntermediate && isDraftSurveyIntermediateField(name)) {
       data[name] = null;
       continue;
@@ -161,6 +172,9 @@ export function extract(
     if (field.type === 'number' && typeof res.value === 'number') {
       const decimals = inferExcelDisplayDecimals(cell.numFmt, res.value);
       if (decimals !== undefined) numberFormats[name] = decimals;
+      if (field.excel_percentage && typeof raw === 'number') {
+        data[name] = excelPercentToPoints(res.value, cell.numFmt);
+      }
     }
     if (res.error !== undefined) {
       issues.push({
@@ -349,19 +363,29 @@ export function resolveVariant(
   return { variant: mapped };
 }
 
+function configuredFields(
+  spec: ReportSpec,
+  variant: string | null,
+  legacyLayout: boolean,
+): [string, FieldDef][] {
+  const legacyFields = legacyLayout ? spec.source.legacy_layout?.fields : undefined;
+  const entries = Object.entries({ ...spec.source.common.fields, ...legacyFields }).filter(
+    (entry): entry is [string, FieldDef] => entry[1] !== null,
+  );
+  if (variant !== null) {
+    const block = spec.source.by_variant?.[variant];
+    if (block) entries.push(...Object.entries(block.fields));
+  }
+  return entries;
+}
+
 /** Campos efetivos = common + by_variant[variant] (PRD §8). */
 export function collectFields(
   spec: ReportSpec,
   variant: string | null,
   data?: Record<string, FieldValue>,
 ): [string, FieldDef][] {
-  const entries: [string, FieldDef][] = Object.entries(
-    spec.source.common.fields,
-  );
-  if (variant !== null) {
-    const block = spec.source.by_variant?.[variant];
-    if (block) entries.push(...Object.entries(block.fields));
-  }
+  const entries = configuredFields(spec, variant, data?.[LEGACY_LAYOUT_FIELD] === true);
   return spec.report_type === 'draft_survey' && data && !hasDraftSurveyIntermediate(data)
     ? entries.filter(([name]) => !isDraftSurveyIntermediateField(name))
     : entries;
@@ -377,6 +401,9 @@ export function resolveReportData(
   const data: Record<string, FieldValue> = {};
   for (const [name] of collectFields(spec, variant, extracted)) {
     data[name] = resolveFieldValue(name, overrides, extracted);
+  }
+  if (spec.source.legacy_layout && extracted[LEGACY_LAYOUT_FIELD] === true) {
+    data[LEGACY_LAYOUT_FIELD] = true;
   }
   if (draftSurveyIntermediateCargoSource(spec)) {
     data[DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD] = draftSurveyIntermediateCargo(extracted);

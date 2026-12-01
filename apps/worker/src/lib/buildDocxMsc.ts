@@ -185,7 +185,9 @@ function normalName(raw: FieldValue | undefined): string {
 }
 function templateData(input: DocxInputMsc): Record<string, string> {
   const data = { ...input.data };
-  const flowmeter = data['flowmeter_total'];
+  const flowmeter = Object.hasOwn(data, 'flowmeter_surveyor_total')
+    ? data['flowmeter_surveyor_total']
+    : data['flowmeter_total'];
   const soundings = Object.hasOwn(data, 'flowmeter_soundings')
     ? data['flowmeter_soundings']
     : data['consumption_surveyor'];
@@ -234,6 +236,7 @@ function templateData(input: DocxInputMsc): Record<string, string> {
     'Capt. Robert Masse',
   );
   result['flowmeter_soundings'] ??= result['consumption_surveyor'] ?? '—';
+  result['flowmeter_surveyor_total'] ??= result['flowmeter_total'] ?? '—';
   const actor = /^(\d+)(st|nd|rd|th)(.*)$/i.exec(
     value(input.data['surveyed_by']),
   );
@@ -379,6 +382,30 @@ function replaceTextSpan(
     offset = next;
   }
 }
+function insertPumpingRate(doc: XmlDocument): void {
+  const heading = ancestor(bookmark(doc, 's3_5'), 'w:p');
+  const nextHeading = ancestor(bookmark(doc, 's3_6'), 'w:p');
+  const body = heading.parentNode!;
+  const paragraphs = children(body, 'w:p');
+  const retained = paragraphs
+    .slice(paragraphs.indexOf(heading) + 1, paragraphs.indexOf(nextHeading))
+    .find((paragraph) => paragraph.textContent?.startsWith('Quantity retained'));
+  if (!retained) throw new Error('Template MSC sem a linha Quantity retained.');
+
+  const paragraph = doc.createElementNS(W, 'w:p');
+  const properties = children(retained, 'w:pPr')[0];
+  if (properties) paragraph.appendChild(properties.cloneNode(true));
+  const run = doc.createElementNS(W, 'w:r');
+  const sourceRun = children(retained, 'w:r')[0]!;
+  const formatting = children(sourceRun, 'w:rPr')[0];
+  if (formatting) run.appendChild(formatting.cloneNode(true));
+  const text = doc.createElementNS(W, 'w:t');
+  setText(doc, text, 'Pumping rate…………………: {sludge_pumping_rate} m³/h');
+  run.appendChild(text);
+  paragraph.appendChild(run);
+  body.insertBefore(paragraph, retained.nextSibling);
+}
+
 function alignSurveyorFigures(doc: XmlDocument): void {
   const heading = ancestor(bookmark(doc, 's3_7'), 'w:p');
   const paragraphs = children(heading.parentNode!, 'w:p');
@@ -426,7 +453,14 @@ function alignSurveyorFigures(doc: XmlDocument): void {
       for (const node of texts.slice(first, number))
         setText(doc, node, (node.textContent ?? '').trimEnd());
       const numeric = texts[number]!;
-      setText(doc, numeric, (numeric.textContent ?? '').trimStart());
+      const trimmed = (numeric.textContent ?? '').trimStart();
+      setText(
+        doc,
+        numeric,
+        field === 'flowmeter_total'
+          ? trimmed.replace('{flowmeter_total}', '{flowmeter_surveyor_total}')
+          : trimmed,
+      );
       const colon = texts[number - 1]!;
       setText(doc, colon, `${colon.textContent ?? ''} `);
       insertTab(paragraph, ancestor(numeric, 'w:r'));
@@ -953,6 +987,7 @@ export async function buildReportDocxMsc(input: DocxInputMsc): Promise<Buffer> {
     all(ancestor(bookmark(doc, 'msc_time_log'), 'w:tbl'), 'w:t'),
   );
   normalizeMissingDates(doc, values);
+  if (Object.hasOwn(values, 'sludge_pumping_rate')) insertPumpingRate(doc);
   alignSurveyorFigures(doc);
   fillTags(doc, doc, values, timeLogTexts);
   // Fill operator text after structural transforms, preserving substantive text.

@@ -203,7 +203,7 @@ export async function setOverride(
   );
   const latest = updated as unknown as { data_revision: number; ai_review: AiReviewState | null; extraction_issues: Issue[] | null };
   const numberFormats = resolveEffectiveNumberFormats(
-    report.spec, report.variant, report.extracted_number_formats ?? {}, newFormats, newOverrides,
+    report.spec, report.variant, report.extracted_number_formats ?? {}, newFormats, newOverrides, extracted,
   );
   const issues = mergeReviewIssues(validate(effective, report.spec, report.variant), latest.extraction_issues, effective, report.extracted_data, latest.ai_review, numberFormats);
 
@@ -228,7 +228,7 @@ export async function getReviewStatus(reportId: string): Promise<SetOverrideResu
   const effective = resolveReportData(report.spec, report.variant, extracted, report.operator_overrides ?? {});
   const numberFormats = resolveEffectiveNumberFormats(
     report.spec, report.variant, report.extracted_number_formats ?? {},
-    report.operator_number_formats ?? {}, report.operator_overrides ?? {},
+    report.operator_number_formats ?? {}, report.operator_overrides ?? {}, extracted,
   );
   return {
     issues: mergeReviewIssues(validate(effective, report.spec, report.variant), report.extraction_issues, effective, report.extracted_data, report.ai_review, numberFormats),

@@ -149,7 +149,7 @@ export default async function ReviewPage({ params }: PageProps) {
     original,
     row.ai_review,
     resolveEffectiveNumberFormats(
-      spec, variant, row.extracted_number_formats ?? {}, row.operator_number_formats ?? {}, overrides,
+      spec, variant, row.extracted_number_formats ?? {}, row.operator_number_formats ?? {}, overrides, extracted,
     ),
   );
 

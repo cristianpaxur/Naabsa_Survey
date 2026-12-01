@@ -21,3 +21,9 @@
 - [x] Validar os testes afetados e uma nova geração nativa completa do CAROLINA com as 20 fotos.
 - [x] Reproduzir a falha da 0028 com os triggers reais e corrigir a consolidação sem alterar o estado dos relatórios ou deixar a proteção de fotos modificada.
 - [x] Restaurar as bordas originais do Time log conforme a revisão de 19/10 e conferir a tabela no PDF nativo.
+
+## Retorno de 01/12/2026
+
+- [x] Mapear as novas células das seções 3.5 a 3.7 e incluir Pumping rate no Word.
+- [x] Validar a migração 0031 e conferir as três seções no PDF gerado em LibreOffice com um XLSX de teste.
+- [ ] Conferir o XLSX revisado do cliente e ativar o mapeamento no ambiente de produção.

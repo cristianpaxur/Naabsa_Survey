@@ -54,6 +54,25 @@
           "items": { "$ref": "#/definitions/sheetName" }
         },
         "common": { "$ref": "#/definitions/fieldsBlock" },
+        "legacy_layout": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fingerprints", "fields"],
+          "properties": {
+            "fingerprints": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/definitions/fingerprint" }
+            },
+            "fields": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "anyOf": [{ "$ref": "#/definitions/fieldDef" }, { "type": "null" }]
+              }
+            }
+          }
+        },
         "by_variant": {
           "type": "object",
           "additionalProperties": { "$ref": "#/definitions/fieldsBlock" }
@@ -148,6 +167,7 @@
         "max": { "type": "number" },
         "pattern": { "type": "string" },
         "decimals": { "type": "integer", "minimum": 0 },
+        "excel_percentage": { "type": "boolean" },
         "format": { "type": "string", "minLength": 1 },
         "options": {
           "type": "array",
@@ -177,7 +197,7 @@
             "properties": { "type": { "const": "number" } },
             "required": ["type"]
           },
-          "else": { "properties": { "decimals": false } }
+          "else": { "properties": { "decimals": false, "excel_percentage": false } }
         }
       ]
     },

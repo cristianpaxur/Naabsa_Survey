@@ -365,7 +365,10 @@ export async function buildWorkingDocx(
     }
   }
   const numberFormats: NumberFormatMap = {};
-  for (const [name, def] of collectFields(spec, variant)) {
+  const formatFields = collectFields(
+    spec, variant, spec.source.legacy_layout ? data : undefined,
+  );
+  for (const [name, def] of formatFields) {
     const decimals = resolveDisplayDecimals(
       name,
       def,

@@ -57,6 +57,8 @@ export interface NumberFieldDef extends BaseFieldDef {
   type: 'number';
   /** Casas decimais (precisão de exibição). */
   decimals?: number;
+  /** Valores numéricos com formato percentual do Excel são lidos em pontos percentuais. */
+  excel_percentage?: boolean;
 }
 export interface DateFieldDef extends BaseFieldDef {
   type: 'date';
@@ -133,6 +135,12 @@ export interface SpecSource {
   /** Abas a ignorar na extração (ex.: ["LOD-LOP"]). */
   ignore_sheets?: string[];
   common: FieldsBlock;
+  /** Fontes alternativas para uma planilha anterior identificada pelos rótulos. */
+  legacy_layout?: {
+    fingerprints: Fingerprint[];
+    /** null desativa um campo que só existe na planilha atual. */
+    fields: Record<string, FieldDef | null>;
+  };
   /** Campos por variante (chave = nome da variante). */
   by_variant?: Record<string, FieldsBlock>;
   /** Tabelas range-based (v2). */

@@ -34,9 +34,13 @@ export function resolveEffectiveNumberFormats(
   extractedFormats: NumberFormatMap,
   operatorFormats: NumberFormatMap,
   overrides: Record<string, FieldValue>,
+  extracted?: Record<string, FieldValue>,
 ): NumberFormatMap {
   const formats: NumberFormatMap = {};
-  for (const [name, def] of collectFields(spec, variant)) {
+  const fields = collectFields(
+    spec, variant, spec.source.legacy_layout ? extracted : undefined,
+  );
+  for (const [name, def] of fields) {
     const decimals = resolveDisplayDecimals(name, def, extractedFormats, operatorFormats, overrides);
     if (decimals !== undefined) formats[name] = decimals;
   }
