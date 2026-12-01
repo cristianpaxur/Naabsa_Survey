@@ -7,8 +7,7 @@ import {
   runExtraction,
   validateSpec,
   validate,
-  resolveFieldValue,
-  collectFields,
+  resolveReportData,
   type FieldValue,
 } from '../packages/core/src/index.ts';
 import {
@@ -26,7 +25,7 @@ const xlsxPath = option('--xlsx');
 const outputDir = option('--output-dir');
 if (!xlsxPath || !outputDir)
   throw new Error(
-    'Use --xlsx ARQUIVO --output-dir PASTA [--version 1|2|3] [--overrides JSON] [--photos JSON] [--toc JSON]',
+    'Use --xlsx ARQUIVO --output-dir PASTA [--version 1|2|3|4] [--overrides JSON] [--photos JSON] [--toc JSON]',
   );
 const templateVersion = Number(option('--version') ?? '1');
 if (!isBqsTemplateVersion(templateVersion))
@@ -51,12 +50,7 @@ const overridePath = option('--overrides');
 const overrides = (
   overridePath ? JSON.parse(await readFile(overridePath, 'utf8')) : {}
 ) as Record<string, FieldValue>;
-const data = Object.fromEntries(
-  collectFields(checked.spec, null).map(([name]) => [
-    name,
-    resolveFieldValue(name, overrides, extracted.data),
-  ]),
-);
+const data = resolveReportData(checked.spec, null, extracted.data, overrides);
 const outstanding = extracted.issues.filter(
   (issue) =>
     issue.origin === 'extraction' &&

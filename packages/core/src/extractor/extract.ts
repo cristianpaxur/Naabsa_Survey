@@ -17,6 +17,7 @@ import type {
   Issue,
   ExtractionResult,
   FieldValue,
+  Fingerprint,
   NumberFormatMap,
 } from '../types';
 import { excelPercentToPoints, inferExcelDisplayDecimals } from '../number-format';
@@ -87,12 +88,24 @@ export function extract(
     return { data, numberFormats, tables: {}, issues };
   }
 
-  const legacyLayout = spec.source.legacy_layout?.fingerprints.every((fingerprint) => {
-    const sheet = sheetOf(fingerprint.sheet, spec);
-    const ws = sheet ? workbook.getWorksheet(sheet) : undefined;
-    const raw = ws ? normalizeWorksheetCell(ws.getCell(fingerprint.cell)) : null;
-    return typeof raw === 'string' && raw.trim() === fingerprint.expect;
-  }) ?? false;
+  const legacyLayout = spec.source.legacy_layout?.fingerprints.every(
+    (fingerprint) => matchesSheetLabel(workbook, spec, fingerprint),
+  ) ?? false;
+  const layoutMismatch = legacyLayout
+    ? undefined
+    : spec.source.layout_fingerprints?.find(
+        (fingerprint) => !matchesSheetLabel(workbook, spec, fingerprint),
+      );
+  if (layoutMismatch) {
+    issues.push({
+      field: '__fingerprint__',
+      cell: layoutMismatch.cell,
+      level: 'error',
+      origin: 'extraction',
+      message: `Planilha incompatível: esperado '${layoutMismatch.expect}' em ${sheetOf(layoutMismatch.sheet, spec)}!${layoutMismatch.cell}.`,
+    });
+    return { data, numberFormats, tables: {}, issues };
+  }
   if (legacyLayout) data[LEGACY_LAYOUT_FIELD] = true;
 
   const cargo = readDraftSurveyIntermediateCargo(workbook, spec);
@@ -188,7 +201,10 @@ export function extract(
   }
 
   // Tabelas range-based (v2) — erros não bloqueiam os campos já extraídos.
-  const { tables, issues: tableIssues } = extractTables(workbook, spec, skipIntermediate);
+  const tableRanges = legacyLayout ? spec.source.legacy_layout?.table_ranges : undefined;
+  const { tables, issues: tableIssues } = extractTables(
+    workbook, spec, skipIntermediate, tableRanges,
+  );
   return {
     data,
     numberFormats,
@@ -314,6 +330,19 @@ function sheetOf(
   spec: ReportSpec,
 ): string | undefined {
   return own ?? spec.source.sheet;
+}
+
+function matchesSheetLabel(
+  workbook: ExcelJS.Workbook,
+  spec: ReportSpec,
+  fingerprint: Fingerprint,
+): boolean {
+  const sheet = sheetOf(fingerprint.sheet, spec);
+  const worksheet = sheet ? workbook.getWorksheet(sheet) : undefined;
+  const raw = worksheet
+    ? normalizeWorksheetCell(worksheet.getCell(fingerprint.cell))
+    : null;
+  return typeof raw === 'string' && raw.trim() === fingerprint.expect;
 }
 
 function sheetIssue(message: string): Issue {
@@ -444,6 +473,7 @@ function extractTables(
   workbook: ExcelJS.Workbook,
   spec: ReportSpec,
   skipIntermediate: boolean,
+  ranges?: Record<string, string>,
 ): { tables: Record<string, FieldValue[][]>; issues: Issue[] } {
   const tables: Record<string, FieldValue[][]> = {};
   const issues: Issue[] = [];
@@ -464,16 +494,17 @@ function extractTables(
       continue;
     }
 
+    const range = ranges?.[tableDef.id] ?? tableDef.range;
     let bounds: ReturnType<typeof parseRange>;
     try {
-      bounds = parseRange(tableDef.range);
+      bounds = parseRange(range);
     } catch {
       issues.push({
         field: '__table__',
         cell: null,
         level: 'error',
         origin: 'extraction',
-        message: `Tabela '${tableDef.id}': intervalo inválido '${tableDef.range}'.`,
+        message: `Tabela '${tableDef.id}': intervalo inválido '${range}'.`,
       });
       continue;
     }

@@ -27,12 +27,12 @@ export interface BqsTimeLogRow {
   start: string;
   end: string;
 }
-type BqsTemplateVersion = 1 | 2 | 3;
+type BqsTemplateVersion = 1 | 2 | 3 | 4;
 
 export function isBqsTemplateVersion(
   value: number,
 ): value is BqsTemplateVersion {
-  return value === 1 || value === 2 || value === 3;
+  return value === 1 || value === 2 || value === 3 || value === 4;
 }
 
 export interface DocxInputBqs {
@@ -48,7 +48,9 @@ const TEMPLATES: Record<BqsTemplateVersion, URL> = {
   1: new URL('../../../../templates/bqs.clean.docx', import.meta.url),
   2: new URL('../../../../templates/bqs.v2.clean.docx', import.meta.url),
   3: new URL('../../../../templates/bqs.v3.clean.docx', import.meta.url),
+  4: new URL('../../../../templates/bqs.v4.clean.docx', import.meta.url),
 };
+const BARGE_PHASES = ['open', 'close'] as const;
 const DASH = '—';
 const string = (value: unknown) =>
   value == null || value === '' ? DASH : String(value);
@@ -154,7 +156,7 @@ export function readBqsTimeLog(
 function hasTankData(row: FieldValue[], version: BqsTemplateVersion): boolean {
   return row.some((value, column) => {
     if (value == null || value === '') return false;
-    if (version === 3) {
+    if (version >= 3) {
       return !(
         (column === 5 && value === 'Nil') ||
         (column === 6 && value === 0)
@@ -253,7 +255,7 @@ export function auditBqsCalculations(
       ? difference('vessel_logbook', 'vessel_open_air')
       : difference('vessel_open_air', 'vessel_logbook'),
   );
-  if (version === 3) {
+  if (version >= 3) {
     eq(
       'cover_vessel_open_air',
       number('cover_vessel_open_air'),
@@ -273,6 +275,19 @@ export function auditBqsCalculations(
       values.barge_delivery_difference!,
       difference('barge_delivered', 'barge_declared_delivered'),
     );
+  if (version === 4) {
+    for (const phase of BARGE_PHASES) {
+      const declared = input.data[`barge_${phase}_declared_air`];
+      const differenceField = `barge_${phase}_difference_air`;
+      const reported = input.data[differenceField];
+      const measured = values[`barge_${phase}_air`];
+      if (
+        typeof declared === 'number' && typeof reported === 'number' && measured != null
+      ) {
+        eq(differenceField, reported, measured - declared);
+      }
+    }
+  }
   const percentBase =
     version === 1 ? values.bdn_quantity : values.vessel_received;
   if (
@@ -300,7 +315,7 @@ export function auditBqsCalculations(
     let totalVac = 0;
     for (const [i, row] of rows.entries()) {
       if (!hasTankData(row, version)) continue;
-      if (version === 3 && (row[0] == null || row[0] === '')) {
+      if (version >= 3 && (row[0] == null || row[0] === '')) {
         issues.push(`${key}: linha ${i + 1} sem identificação de tanque`);
         continue;
       }
@@ -339,14 +354,14 @@ export async function buildReportDocxBqs(input: DocxInputBqs): Promise<Buffer> {
   }
   for (const name of [
     'vessel_logbook_difference',
-    ...(version === 3 ? ['cover_logbook_difference'] : []),
+    ...(version >= 3 ? ['cover_logbook_difference'] : []),
     'delivery_difference',
     'delivery_difference_pct',
   ]) {
     const raw = input.data[name];
     if (typeof raw === 'number' && raw > 0) values[name] = `+${values[name]}`;
   }
-  if (version === 3) {
+  if (version >= 3) {
     for (const field of ['barge_open_flowmeter', 'barge_close_flowmeter']) {
       const reading = input.data[field];
       values[field] =
@@ -374,6 +389,13 @@ export async function buildReportDocxBqs(input: DocxInputBqs): Promise<Buffer> {
         input.numberFormats?.cover_logbook_difference_pct ?? 3,
       );
       values.cover_logbook_percent = (percent > 0 ? '+' : '') + display + '%';
+    }
+  }
+  if (version === 4) {
+    for (const phase of BARGE_PHASES) {
+      if (typeof input.data[`barge_${phase}_declared_air`] !== 'number') {
+        values[`barge_${phase}_difference_air`] = DASH;
+      }
     }
   }
   for (const key of [

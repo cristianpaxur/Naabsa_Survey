@@ -1,5 +1,31 @@
 # BQS — contrato do modelo
 
+## BQS v4 da segunda revisão de 01/12/2026
+
+O novo XLSX tem SHA-256 `be9744b7445d93e6c2d47982b0ad399e9e2d23276d272bcd09cbb175035f6a49`.
+O Word anexado tem o mesmo SHA-256 do Word da v3. O modelo reutiliza o layout
+e preenche os campos de abertura e fechamento que já existiam no texto.
+
+| Destino | Origem em `Barge` |
+| --- | --- |
+| Sondagem inicial de dez tanques, totais IN VAC e IN AIR | `B20:N29`, `M30` e `N30` |
+| Sondagem final de dez tanques, totais IN VAC e IN AIR | `B39:N48`, `M49` e `N49` |
+| Declarações e diferenças por etapa | Abertura `M32:M33` e fechamento `M51:M52`. Diferença = medido IN AIR − declarado. Se faltar o valor declarado, a diferença fica em branco no Word. Zero é um valor explícito. |
+| Figuras finais da transferência | `M53:M55` para declarado pela barcaça, medido pelo surveyor e diferença |
+| Calado, banda e correção de trim no fechamento | `C36`, `F36`, `I36` e `L36` |
+| Densidades BDN | `B55` a 15 °C e `E55` a 20 °C |
+| Fluxômetro | Abertura `K16`, fechamento `K35`, tipo `D58`, calibração `D59`, lacre `D60`, quantidade `M58` |
+| Termômetro | Tipo `D62`, calibração `D63`, lacre `D64` |
+
+O cabeçalho de fechamento e as duas linhas de total identificam cada layout.
+A planilha de oito tanques usa as referências da v3 e mantém os campos de
+declaração por etapa disponíveis para preenchimento no Word. A proteção contra
+totais parciais do navio continua aplicável. A cópia conferida da nova planilha
+inclui as linhas 53–77 nos três totais `Vessel!H78`, `K78` e `L78`.
+
+Reproduza a spec e o Word com `scripts/build_bqs_spec_v4.py` e
+`scripts/build_bqs_template_v4.py`. A migração `0033` cadastra a spec v4.
+
 ## BQS v3 de 01/12/2026
 
 O arquivo **Bunker Qauntiy Survey - Atualizado.xlsx** tem SHA-256

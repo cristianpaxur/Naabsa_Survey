@@ -48,6 +48,11 @@
       "properties": {
         "sheet": { "$ref": "#/definitions/sheetName" },
         "fingerprint": { "$ref": "#/definitions/fingerprint" },
+        "layout_fingerprints": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/fingerprint" }
+        },
         "variant_source": { "$ref": "#/definitions/variantSource" },
         "ignore_sheets": {
           "type": "array",
@@ -70,6 +75,11 @@
               "additionalProperties": {
                 "anyOf": [{ "$ref": "#/definitions/fieldDef" }, { "type": "null" }]
               }
+            },
+            "table_ranges": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": { "$ref": "#/definitions/range" }
             }
           }
         },

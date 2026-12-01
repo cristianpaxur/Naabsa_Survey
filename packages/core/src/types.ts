@@ -130,6 +130,8 @@ export interface SpecSource {
   /** Nome da aba a ler (contrato v1, aba única). Em v2 cada campo traz `sheet`. */
   sheet?: string;
   fingerprint: Fingerprint;
+  /** Rótulos exigidos da planilha atual quando a anterior não é reconhecida. */
+  layout_fingerprints?: Fingerprint[];
   /** Origem da variante na planilha (v2). */
   variant_source?: VariantSource;
   /** Abas a ignorar na extração (ex.: ["LOD-LOP"]). */
@@ -140,6 +142,8 @@ export interface SpecSource {
     fingerprints: Fingerprint[];
     /** null desativa um campo que só existe na planilha atual. */
     fields: Record<string, FieldDef | null>;
+    /** Intervalos alternativos por ID de uma tabela de `source.tables`. */
+    table_ranges?: Record<string, string>;
   };
   /** Campos por variante (chave = nome da variante). */
   by_variant?: Record<string, FieldsBlock>;

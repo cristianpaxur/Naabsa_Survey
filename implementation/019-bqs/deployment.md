@@ -357,3 +357,25 @@ Evidências locais: `output/bqs-layout-20261116/BQS_WOPI_PRODUCAO.json`,
 upload/revisão/fotos/aprovação está registrado acima em 26/10/2026; esta
 rodada validou a padronização visual, os ciclos nativos e a nova rotina de
 preservação de fontes na gravação WOPI. T-012/T-013/T-014 concluídos.
+
+## Publicação do BQS v3 em 01/12/2026
+
+Web e worker concluíram o deploy em produção pelo commit
+`05512b02631d71df18eb165843faabeffbbcbd3b` da `main`, após o MSC e sua
+migração `0031`. A CI passou e a aplicação respondeu HTTP 200 no health check.
+
+A migração `0032_register_bqs_v3.sql` cadastrou a spec
+`5d42c515-0045-4af3-b289-e3642b5f75c1` com a v2 ainda ativa. O teste em
+produção usou uma planilha sintética, montou o Word com o worker, salvou e
+reabriu a revisão 2 pelas rotas WOPI e gerou o PDF a partir dessa revisão.
+Foram conferidos os campos revisados, a preservação de zero, os horários após
+a meia-noite, os totais e as 21 entradas do sumário em cinco páginas.
+
+Após o teste, a ativação atualizou o ponteiro do tipo BQS em transação e
+registrou o evento `bqs_v3_activated`. Uma nova leitura do banco confirmou a
+v3 como versão padrão para novos relatórios BQS.
+
+- [Relatório sintético com PDF pronto](https://surveyors.paxur.com.br/reports/d4f7e583-1908-402b-a4a4-b97ab9acc0b2/edit)
+- [CI da revisão publicada](https://github.com/cristianpaxur/Naabsa_Survey/actions/runs/46651598120)
+- SHA256 do template `79c303183e97650c6962e54defd553f75dc871cb81105b63d5e674a44f2dd0e1`
+- SHA256 do PDF de homologação `7a47b6c11802a8de30db2c0e7cf35931dedfc81cde2b1a4eedb7d943f50ca535`

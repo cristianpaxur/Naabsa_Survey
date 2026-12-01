@@ -35,3 +35,8 @@ atualiza as origens de capa, carga, datas, temperaturas e quantidades, lê o
 fim do abastecimento em seu próprio evento e aplica a regra de leitura ausente
 do medidor. O modelo mantém o padrão Naabsa de novembro. O contrato registra
 os hashes e as decisões de mapeamento. [Contrato BQS](../../templates/bqs.artifact.md)
+
+Na segunda revisão de 01/12/2026, a planilha da barcaça ganhou dez linhas de
+tanques por etapa e passou a informar separadamente os totais e as diferenças
+do inspetor na abertura e no fechamento. A v4 lê as duas variantes da planilha
+e usa o Word enviado como referência de layout. [Contrato da v4](../../templates/bqs.artifact.md#bqs-v4-da-segunda-revisão-de-01122026)

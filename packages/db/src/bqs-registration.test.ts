@@ -56,18 +56,20 @@ describe('0029 — cadastro BQS sem ativação antecipada', () => {
   });
 });
 
-it('cadastra a v3 sem repinar o BQS ativo nem relatórios existentes', async () => {
+it.each([
+  { version: 3, earlier: [], migration: '0032_register_bqs_v3' },
+  { version: 4, earlier: ['0032_register_bqs_v3'], migration: '0033_register_bqs_v4' },
+])('cadastra a v$version sem repinar o BQS ativo nem relatórios existentes', async ({ version, earlier, migration }) => {
   const loadMigration = (name: string) =>
     readFile(
       new URL('../migrations/' + name + '.sql', import.meta.url),
       'utf8',
     );
-  const [register, v2, v3, fixture] = await Promise.all([
-    loadMigration('0029_register_bqs'),
-    loadMigration('0030_register_bqs_v2'),
-    loadMigration('0032_register_bqs_v3'),
+  const [previousMigrations, candidate, fixture] = await Promise.all([
+    Promise.all(['0029_register_bqs', '0030_register_bqs_v2', ...earlier].map(loadMigration)),
+    loadMigration(migration),
     readFile(
-      new URL('../../../tests/fixtures/specs/bqs.v3.json', import.meta.url),
+      new URL(`../../../tests/fixtures/specs/bqs.v${version}.json`, import.meta.url),
       'utf8',
     ),
   ]);
@@ -82,21 +84,22 @@ it('cadastra a v3 sem repinar o BQS ativo nem relatórios existentes', async () 
     await db.exec(
       'create table reports(spec_id uuid references report_specs(id))',
     );
-    await db.exec(register);
-    await db.exec(v2);
-    await db.exec(
-      'update report_types set active_spec_id = (select id from report_specs where version = 2)',
+    for (const sql of previousMigrations) await db.exec(sql);
+    await db.query(
+      'update report_types set active_spec_id = (select id from report_specs where version = $1)',
+      [version - 1],
     );
-    await db.exec(
-      'insert into reports(spec_id) select id from report_specs where version = 2',
+    await db.query(
+      'insert into reports(spec_id) select id from report_specs where version = $1',
+      [version - 1],
     );
     const activeBefore = (
       await db.query('select active_spec_id from report_types')
     ).rows;
     const reportsBefore = (await db.query('select spec_id from reports')).rows;
 
-    await db.exec(v3);
-    await db.exec(v3);
+    await db.exec(candidate);
+    await db.exec(candidate);
 
     expect(
       (await db.query('select active_spec_id from report_types')).rows,
@@ -107,9 +110,10 @@ it('cadastra a v3 sem repinar o BQS ativo nem relatórios existentes', async () 
     expect(
       (await db.query('select version from report_specs order by version'))
         .rows,
-    ).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }]);
+    ).toEqual(Array.from({ length: version }, (_, index) => ({ version: index + 1 })));
     const result = await db.query<{ spec: unknown }>(
-      'select spec from report_specs where version = 3',
+      'select spec from report_specs where version = $1',
+      [version],
     );
     expect(result.rows[0]!.spec).toEqual(JSON.parse(fixture));
     expect(validateSpec(result.rows[0]!.spec).valid).toBe(true);

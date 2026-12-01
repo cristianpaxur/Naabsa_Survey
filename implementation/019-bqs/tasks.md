@@ -77,10 +77,22 @@ output/bqs-layout-20261116/. T-012 a T-014 concluídos.
 - [x] T-016 Integrar a spec e o template v3 ao worker, com registro aditivo.
 - [x] T-017 Validar localmente dados, tabelas, fotos, Word, PDF e o ciclo de
   edição e reabertura no Collabora com um host WOPI de teste.
-- [ ] T-018 Homologar no ambiente de destino e publicar a v3 para novos relatórios.
+- [x] T-018 Homologar no ambiente de destino e publicar a v3 para novos relatórios.
 
 A prévia passou pelo Collabora CODE 26.04.1.4 com 21 entradas do sumário
 conferidas. Os ensaios locais cobriram uma edição pelo editor, PutFile, reabertura
 e a edição no PDF, além de duas gravações nativas com troca de fotos. A migration
 0032 registra a spec sem alterar o ponteiro ativo. Os originais e as evidências
 da vistoria ficam no diretório privado do trabalho.
+
+Web e worker publicados em `05512b0`. A migração `0032` cadastrou a v3, e o
+teste sintético em produção confirmou a gravação e a reabertura via WOPI e o
+PDF de cinco páginas. A v3 foi ativada após o teste e conferida no banco.
+O [registro do deploy](deployment.md#publicação-do-bqs-v3-em-01122026) contém as evidências.
+
+## Segunda revisão de 01/12/2026
+
+- [x] T-019 Comparar os anexos, mapear a planilha ampliada e corrigir os três
+  totais do navio em uma cópia.
+- [x] T-020 Integrar a BQS v4 com dez tanques e os valores do inspetor por etapa.
+- [ ] T-021 Homologar no ambiente de destino e ativar a BQS v4.

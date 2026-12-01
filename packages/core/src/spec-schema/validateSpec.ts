@@ -91,6 +91,11 @@ function semanticChecks(spec: ReportSpec): string[] {
   if (!src.fingerprint.sheet) {
     errors.push("Contrato v2: 'source.fingerprint.sheet' é obrigatório.");
   }
+  if (src.layout_fingerprints?.some((fingerprint) => !fingerprint.sheet)) {
+    errors.push(
+      "Contrato v2: fingerprints de 'source.layout_fingerprints' precisam de 'sheet'.",
+    );
+  }
   if (src.legacy_layout?.fingerprints.some((fingerprint) => !fingerprint.sheet)) {
     errors.push(
       "Contrato v2: fingerprints de 'source.legacy_layout' precisam de 'sheet'.",
@@ -102,6 +107,12 @@ function semanticChecks(spec: ReportSpec): string[] {
   ];
   if (src.legacy_layout) {
     blocks.push(['legacy_layout', src.legacy_layout.fields]);
+    const tableIds = new Set(src.tables?.map((table) => table.id));
+    for (const id of Object.keys(src.legacy_layout.table_ranges ?? {})) {
+      if (!tableIds.has(id)) {
+        errors.push(`Intervalo legado sem tabela correspondente para '${id}'.`);
+      }
+    }
   }
   for (const [variant, block] of Object.entries(src.by_variant ?? {})) {
     blocks.push([`by_variant › ${variant}`, block.fields]);
