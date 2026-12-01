@@ -27,8 +27,16 @@ export interface BqsTimeLogRow {
   start: string;
   end: string;
 }
+type BqsTemplateVersion = 1 | 2 | 3;
+
+export function isBqsTemplateVersion(
+  value: number,
+): value is BqsTemplateVersion {
+  return value === 1 || value === 2 || value === 3;
+}
+
 export interface DocxInputBqs {
-  templateVersion?: 1 | 2;
+  templateVersion?: BqsTemplateVersion;
   data: Record<string, FieldValue>;
   tables: Record<string, FieldValue[][]>;
   numberFormats?: NumberFormatMap;
@@ -36,10 +44,11 @@ export interface DocxInputBqs {
   timeLogRows: BqsTimeLogRow[];
   tocPages?: Record<string, number>;
 }
-const TEMPLATE = new URL(
-  '../../../../templates/bqs.clean.docx',
-  import.meta.url,
-);
+const TEMPLATES: Record<BqsTemplateVersion, URL> = {
+  1: new URL('../../../../templates/bqs.clean.docx', import.meta.url),
+  2: new URL('../../../../templates/bqs.v2.clean.docx', import.meta.url),
+  3: new URL('../../../../templates/bqs.v3.clean.docx', import.meta.url),
+};
 const DASH = '—';
 const string = (value: unknown) =>
   value == null || value === '' ? DASH : String(value);
@@ -84,6 +93,8 @@ export function readBqsTimeLog(
     'Bunker Barge arrived': 'barge_arrival',
     'Initial Soundings/Ullage - Barge': 'barge_open',
     'Bunkering operation': 'bunkering',
+    'Commenced Bunkering operation': 'bunkering',
+    'Completed Bunkering Operation': 'bunkering_completed',
     'Final Soundings/Ullage - Barge': 'barge_close',
     'Final Soundings/Ullage - Vessel': 'vessel_close',
     'Surveyor off board': 'departure',
@@ -140,11 +151,40 @@ export function readBqsTimeLog(
   return rows;
 }
 
+function hasTankData(row: FieldValue[], version: BqsTemplateVersion): boolean {
+  return row.some((value, column) => {
+    if (value == null || value === '') return false;
+    if (version === 3) {
+      return !(
+        (column === 5 && value === 'Nil') ||
+        (column === 6 && value === 0)
+      );
+    }
+    return true;
+  });
+}
+
+function openingLogbookPercent(
+  data: Record<string, FieldValue>,
+): number | null {
+  const logbook = data.vessel_logbook;
+  const difference = data.cover_logbook_difference;
+  if (
+    typeof logbook !== 'number' ||
+    logbook === 0 ||
+    typeof difference !== 'number'
+  )
+    return null;
+  return (difference * 100) / logbook;
+}
+
 /** Independent reconciliation of cached results; no workbook recalculation or rounding early. */
 export function auditBqsCalculations(
   input: Pick<DocxInputBqs, 'data' | 'tables' | 'templateVersion'>,
 ): string[] {
-  const v2 = input.templateVersion === 2;
+  const version = input.templateVersion ?? 1;
+  const openingDifferenceField =
+    version === 1 ? 'vessel_logbook_difference' : 'cover_logbook_difference';
   const issues: string[] = [];
   const number = (name: string) => {
     const value = input.data[name];
@@ -183,13 +223,10 @@ export function auditBqsCalculations(
       'delivery_difference',
       'delivery_difference_pct',
       'vessel_logbook',
-      ...(v2
-        ? [
-            'cover_logbook_difference',
-            'barge_declared_delivered',
-            'barge_delivery_difference',
-          ]
-        : ['vessel_logbook_difference']),
+      openingDifferenceField,
+      ...(version >= 2
+        ? ['barge_declared_delivered', 'barge_delivery_difference']
+        : []),
     ].map((name) => [name, number(name)]),
   );
   const difference = (a: string, b: string) =>
@@ -210,19 +247,34 @@ export function auditBqsCalculations(
     difference('vessel_received', 'bdn_quantity'),
   );
   eq(
-    v2 ? 'cover_logbook_difference' : 'vessel_logbook_difference',
-    values[v2 ? 'cover_logbook_difference' : 'vessel_logbook_difference']!,
-    v2
+    openingDifferenceField,
+    values[openingDifferenceField]!,
+    version === 2
       ? difference('vessel_logbook', 'vessel_open_air')
       : difference('vessel_open_air', 'vessel_logbook'),
   );
-  if (v2)
+  if (version === 3) {
+    eq(
+      'cover_vessel_open_air',
+      number('cover_vessel_open_air'),
+      values.vessel_open_air!,
+    );
+    const expected = openingLogbookPercent(input.data);
+    if (expected != null && input.data.cover_logbook_difference_pct != null)
+      eq(
+        'cover_logbook_difference_pct',
+        number('cover_logbook_difference_pct'),
+        expected,
+      );
+  }
+  if (version >= 2)
     eq(
       'barge_delivery_difference',
       values.barge_delivery_difference!,
       difference('barge_delivered', 'barge_declared_delivered'),
     );
-  const percentBase = v2 ? values.vessel_received : values.bdn_quantity;
+  const percentBase =
+    version === 1 ? values.bdn_quantity : values.vessel_received;
   if (
     percentBase != null &&
     percentBase !== 0 &&
@@ -247,7 +299,11 @@ export function auditBqsCalculations(
     let total = 0;
     let totalVac = 0;
     for (const [i, row] of rows.entries()) {
-      if (row.every((v) => v == null || v === '')) continue;
+      if (!hasTankData(row, version)) continue;
+      if (version === 3 && (row[0] == null || row[0] === '')) {
+        issues.push(`${key}: linha ${i + 1} sem identificação de tanque`);
+        continue;
+      }
       for (const c of [3, 4, 6, 7, 8, 9, 10, 11, 12])
         if (typeof row[c] !== 'number' || !Number.isFinite(row[c]))
           issues.push(
@@ -263,8 +319,9 @@ export function auditBqsCalculations(
 }
 
 export async function buildReportDocxBqs(input: DocxInputBqs): Promise<Buffer> {
+  const version = input.templateVersion ?? 1;
   const tableIssues = auditBqsCalculations(input).filter((issue) =>
-    /tabela ausente|sem valor numérico/.test(issue),
+    /tabela ausente|sem valor numérico|sem identificação de tanque/.test(issue),
   );
   if (tableIssues.length) throw new Error(`BQS: ${tableIssues.join('; ')}`);
   const values: Record<string, unknown> = {};
@@ -282,11 +339,42 @@ export async function buildReportDocxBqs(input: DocxInputBqs): Promise<Buffer> {
   }
   for (const name of [
     'vessel_logbook_difference',
+    ...(version === 3 ? ['cover_logbook_difference'] : []),
     'delivery_difference',
     'delivery_difference_pct',
   ]) {
     const raw = input.data[name];
     if (typeof raw === 'number' && raw > 0) values[name] = `+${values[name]}`;
+  }
+  if (version === 3) {
+    for (const field of ['barge_open_flowmeter', 'barge_close_flowmeter']) {
+      const reading = input.data[field];
+      values[field] =
+        reading == null || reading === ''
+          ? 'Out of order'
+          : num(reading, input.numberFormats?.[field] ?? 1);
+    }
+    const port = string(input.data.cargo_port);
+    const operation = input.data.cargo_operation;
+    const preposition =
+      operation === 'load'
+        ? 'bound for '
+        : operation === 'discharge'
+          ? 'loaded in '
+          : '';
+    values.cargo_route = port === DASH ? DASH : preposition + port;
+    const expected = openingLogbookPercent(input.data);
+    const cached = input.data.cover_logbook_difference_pct;
+    const percent =
+      expected == null ? null : typeof cached === 'number' ? cached : expected;
+    values.cover_logbook_percent = DASH;
+    if (percent != null) {
+      const display = num(
+        percent,
+        input.numberFormats?.cover_logbook_difference_pct ?? 3,
+      );
+      values.cover_logbook_percent = (percent > 0 ? '+' : '') + display + '%';
+    }
   }
   for (const key of [
     'vessel_open',
@@ -294,9 +382,7 @@ export async function buildReportDocxBqs(input: DocxInputBqs): Promise<Buffer> {
     'barge_open',
     'barge_close',
   ]) {
-    const rows = input.tables[key]!.filter((row) =>
-      row.some((v) => v != null && v !== ''),
-    );
+    const rows = input.tables[key]!.filter((row) => hasTankData(row, version));
     values[`${key}_rows`] = rows.map((row) =>
       Object.fromEntries(
         row.map((v, i) => [
@@ -365,10 +451,8 @@ export async function buildReportDocxBqs(input: DocxInputBqs): Promise<Buffer> {
         if (!meta.width || !meta.height)
           throw new Error(`BQS: foto inválida em ${slot}.`);
         const scale = Math.min(
-          (slot === 'cover' ? (input.templateVersion === 2 ? 540 : 640) : 325) /
-            meta.width,
-          (slot === 'cover' ? (input.templateVersion === 2 ? 330 : 385) : 245) /
-            meta.height,
+          (slot === 'cover' ? (version === 1 ? 640 : 540) : 325) / meta.width,
+          (slot === 'cover' ? (version === 1 ? 385 : 330) : 245) / meta.height,
         );
         const key = `${slot}_${i}`;
         images.set(key, {
@@ -401,16 +485,15 @@ export async function buildReportDocxBqs(input: DocxInputBqs): Promise<Buffer> {
     },
     getSize: (_buffer, key) => images.get(String(key))!.size,
   });
-  const template =
-    input.templateVersion === 2
-      ? new URL('../../../../templates/bqs.v2.clean.docx', import.meta.url)
-      : TEMPLATE;
-  const rendered = new Docxtemplater(new PizZip(await readFile(template)), {
-    modules: [imageModule],
-    paragraphLoop: true,
-    linebreaks: true,
-    nullGetter: () => DASH,
-  });
+  const rendered = new Docxtemplater(
+    new PizZip(await readFile(TEMPLATES[version])),
+    {
+      modules: [imageModule],
+      paragraphLoop: true,
+      linebreaks: true,
+      nullGetter: () => DASH,
+    },
+  );
   rendered.render(values);
   addBqsPhotoBookmarks(rendered.getZip());
   return rendered

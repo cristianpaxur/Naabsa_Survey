@@ -28,3 +28,10 @@ MSC/Draft (fontes, capa/contatos, cabeçalhos, rodapé e margens), mantendo o
 conteúdo e o mapeamento BQS. Homologar a geração, os salvamentos nativos e o
 PDF no Collabora antes de publicar para novas montagens. Documentos já salvos
 mantêm seu histórico e suas edições.
+
+
+Em 01/12/2026, o usuário encaminhou o XLSX revisado e o Word anotado. A v3
+atualiza as origens de capa, carga, datas, temperaturas e quantidades, lê o
+fim do abastecimento em seu próprio evento e aplica a regra de leitura ausente
+do medidor. O modelo mantém o padrão Naabsa de novembro. O contrato registra
+os hashes e as decisões de mapeamento. [Contrato BQS](../../templates/bqs.artifact.md)

@@ -54,6 +54,7 @@ templates/*
 !templates/draft_survey.clean.docx
 !templates/msc.clean.docx
 !templates/bqs.clean.docx
+!templates/bqs.v3.clean.docx
 !templates/bqs.artifact.md
 !templates/msc.artifact.md
 !templates/README.md

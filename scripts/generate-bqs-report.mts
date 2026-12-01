@@ -14,6 +14,7 @@ import {
 import {
   buildReportDocxBqs,
   auditBqsCalculations,
+  isBqsTemplateVersion,
   readBqsTimeLog,
 } from '../apps/worker/src/lib/buildDocxBqs.ts';
 const args = process.argv.slice(2);
@@ -25,10 +26,10 @@ const xlsxPath = option('--xlsx');
 const outputDir = option('--output-dir');
 if (!xlsxPath || !outputDir)
   throw new Error(
-    'Use --xlsx ARQUIVO --output-dir PASTA [--version 1|2] [--overrides JSON] [--photos JSON] [--toc JSON]',
+    'Use --xlsx ARQUIVO --output-dir PASTA [--version 1|2|3] [--overrides JSON] [--photos JSON] [--toc JSON]',
   );
 const templateVersion = Number(option('--version') ?? '1');
-if (templateVersion !== 1 && templateVersion !== 2)
+if (!isBqsTemplateVersion(templateVersion))
   throw new Error('Unsupported BQS version');
 const source = await readFile(xlsxPath);
 const workbook = new ExcelJS.Workbook();

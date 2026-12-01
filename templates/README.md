@@ -2,6 +2,10 @@
 
 ## BQS
 
+A v3 usa `bqs.v3.clean.docx` e `scripts/build_bqs_template_v3.py`. O
+script adapta o corpo do modelo Naabsa v2 aos campos da revisão de dezembro.
+A versão de cada relatório determina qual modelo o worker usa.
+
 O modelo ativo v2 é `bqs.v2.clean.docx`, derivado do Word BQS fornecido pelo
 usuário. Desde a revisão de 16/11/2026, a capa, contatos, fontes, cabeçalhos,
 rodapé e margens seguem o MSC. Reproduzir com `scripts/build_bqs_template_v2.py

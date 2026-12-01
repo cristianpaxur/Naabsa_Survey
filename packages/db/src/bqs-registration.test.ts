@@ -55,3 +55,65 @@ describe('0029 — cadastro BQS sem ativação antecipada', () => {
     }
   });
 });
+
+it('cadastra a v3 sem repinar o BQS ativo nem relatórios existentes', async () => {
+  const loadMigration = (name: string) =>
+    readFile(
+      new URL('../migrations/' + name + '.sql', import.meta.url),
+      'utf8',
+    );
+  const [register, v2, v3, fixture] = await Promise.all([
+    loadMigration('0029_register_bqs'),
+    loadMigration('0030_register_bqs_v2'),
+    loadMigration('0032_register_bqs_v3'),
+    readFile(
+      new URL('../../../tests/fixtures/specs/bqs.v3.json', import.meta.url),
+      'utf8',
+    ),
+  ]);
+  const db = new PGlite();
+  try {
+    await db.exec(
+      'create table report_types(id uuid primary key default gen_random_uuid(), slug text unique, name text, variants text[], active_spec_id uuid)',
+    );
+    await db.exec(
+      'create table report_specs(id uuid primary key default gen_random_uuid(), report_type_id uuid references report_types(id), version int, spec jsonb, unique(report_type_id,version))',
+    );
+    await db.exec(
+      'create table reports(spec_id uuid references report_specs(id))',
+    );
+    await db.exec(register);
+    await db.exec(v2);
+    await db.exec(
+      'update report_types set active_spec_id = (select id from report_specs where version = 2)',
+    );
+    await db.exec(
+      'insert into reports(spec_id) select id from report_specs where version = 2',
+    );
+    const activeBefore = (
+      await db.query('select active_spec_id from report_types')
+    ).rows;
+    const reportsBefore = (await db.query('select spec_id from reports')).rows;
+
+    await db.exec(v3);
+    await db.exec(v3);
+
+    expect(
+      (await db.query('select active_spec_id from report_types')).rows,
+    ).toEqual(activeBefore);
+    expect((await db.query('select spec_id from reports')).rows).toEqual(
+      reportsBefore,
+    );
+    expect(
+      (await db.query('select version from report_specs order by version'))
+        .rows,
+    ).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }]);
+    const result = await db.query<{ spec: unknown }>(
+      'select spec from report_specs where version = 3',
+    );
+    expect(result.rows[0]!.spec).toEqual(JSON.parse(fixture));
+    expect(validateSpec(result.rows[0]!.spec).valid).toBe(true);
+  } finally {
+    await db.close();
+  }
+});

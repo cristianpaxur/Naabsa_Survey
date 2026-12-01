@@ -1,5 +1,46 @@
 # BQS — contrato do modelo
 
+## BQS v3 de 01/12/2026
+
+O arquivo **Bunker Qauntiy Survey - Atualizado.xlsx** tem SHA-256
+`74fafa8918c9d458f7eee49c54dc457cdf731346e2f652ecdffd5680fb3ffe37`.
+O Word de referência **Bunker Quantity Survey - Report (1).docx** tem SHA-256
+`2d847bfea159fe4ea672c57a5e60d2f0d8987c6a126287193ed0557f3d2a9a87`.
+O Word contém os dados e as fotos de outro caso. Os exemplos de preenchimento e
+as referências a células orientam o mapeamento. Os dados da prévia vêm da
+planilha da vistoria.
+
+| Destino no relatório | Origem e regra |
+| --- | --- |
+| Capa e particularidades | Referência `Capa!C10`, porto `C11`, conclusão `C15`, navio `C19`, bandeira, registro, indicativo, IMO, tipo, ano e LOA em `C20:C26`. |
+| Contatos | Surveyor `Capa!C17`, comandante e chefe de máquinas `C32:C33`, fornecedor `C42`, inspetor `C47`, cliente e operador `C59:C60`. |
+| Contexto da carga | Operação, descrição e porto em `Capa!C27`, `C28` e `C30`. `C29` é função de `C27`. O texto usa **bound for** e **loaded in** conforme a operação após a revisão. |
+| Horários da vistoria | `Time Log!D:F` localizado pelos rótulos de `A16:A36`. O embarque usa `D20:E20`. O início e o término do abastecimento usam os eventos das linhas 27 e 28, com datas independentes. |
+| Sondagem inicial do navio | Responsável `Capa!C34`. Logbook, abertura IN AIR, diferença e percentual em `C36:C39`. Diferença = abertura − logbook. Percentual = diferença ÷ logbook × 100, já em pontos percentuais. A geração confere o valor armazenado quando disponível e aplica a mesma fórmula quando falta o resultado de C39. Com logbook zero, o percentual fica indefinido. |
+| Temperaturas e densidade do navio | Armazenamento, serviço, decantação, transbordo, praça de máquinas e água do mar em `Capa!C49:C54`. Temperatura de referência e densidade em `C56:C57`. |
+| Termômetro e medidor da barcaça | Tipo do termômetro em `Barge!D54`, calibração em `D55` e lacre em `D56`, conforme os rótulos da planilha. As anotações D55/D56 do Word estão invertidas. Leituras `K16` e `K31` vazias exibem **Out of order**. Uma leitura numérica zero aparece no relatório. |
+| Figuras finais | Abertura `Vessel!M45`, fechamento `M78`, BDN, recebido, diferença e percentual `L83:L86`. Em `M84` consta a unidade MT. O percentual final usa o recebido como denominador. |
+| Tabelas nativas | `Vessel!A20:M44` e `A53:M77`, `Barge!B20:N27` e `B35:N42`. Em linha desocupada, os padrões Nil e zero de água podem ficar preenchidos. Linhas identificadas preservam zeros. Uma linha com medidas precisa identificar o tanque. |
+
+O fingerprint `Capa!B18 = VESSEL DETAILS` distingue a planilha revisada.
+O porto simples da capa tem uso distinto da localização operacional composta
+em `Vessel!I9`. A conferência mantém a coerência de navio, chefe de máquinas,
+conclusão e quantidades. Datas saem em DD/MM/YYYY, horas em HH:mm e os ajustes
+do operador têm precedência. As relações e a posição das cinco áreas de
+fotos e das 21 entradas de sumário vêm do modelo Naabsa aprovado. As três
+quantidades em `Barge!M45:M47` se referem à transferência inteira e aparecem em
+**Final figures**. As seções 4.5 e 5.2 mantêm as medições por etapa.
+
+O original incluía `Vessel!H78`, `K78` e `L78` com somas de 60 a
+77. A cópia conferida usa 53 a 77 nas três fórmulas e mantém `M78` e
+`L83:L86`. A auditoria sinaliza um total IN VAC parcial.
+
+Para reproduzir a spec e o template, execute `python scripts/build_bqs_spec_v3.py`
+e `python scripts/build_bqs_template_v3.py` na raiz do projeto. O segundo
+altera apenas `word/document.xml` do pacote v2. A migration 0032 registra
+a v3 para ativação após homologação. As versões congeladas 1 e 2 continuam
+disponíveis para os relatórios existentes.
+
 ## Padrão visual vigente do BQS v2 — 16/11/2026
 
 O usuário determinou que o BQS use o design dos demais relatórios. O conteúdo

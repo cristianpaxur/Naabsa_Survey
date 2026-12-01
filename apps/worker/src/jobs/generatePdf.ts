@@ -42,6 +42,7 @@ import {
   BQS_PHOTO_SLOTS,
   auditBqsCalculations,
   getBqsBlockingIssues,
+  isBqsTemplateVersion,
   readBqsTimeLog,
   type DocxInputBqs,
   type BqsPhotoSlot,
@@ -391,6 +392,8 @@ export async function buildWorkingDocx(
   if (row.type_slug === 'bqs') {
     if (spec.report_type !== 'bqs')
       throw new Error('BQS: spec incompatível com o tipo.');
+    if (!isBqsTemplateVersion(spec.version))
+      throw new Error('BQS: versão de modelo não suportada.');
     if (!wb || !currentExtraction)
       throw new Error('BQS: planilha original indisponível.');
     const issues = getBqsBlockingIssues(
@@ -438,11 +441,7 @@ export async function buildWorkingDocx(
       );
     }
     const base: DocxInputBqs = {
-      templateVersion: (() => {
-        if (spec.version !== 1 && spec.version !== 2)
-          throw new Error('BQS: versão de modelo não suportada.');
-        return spec.version;
-      })(),
+      templateVersion: spec.version,
       data,
       tables,
       numberFormats,

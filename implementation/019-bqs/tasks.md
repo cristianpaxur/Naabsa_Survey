@@ -69,3 +69,18 @@ preservando conteúdo, fontes e revisão anterior; PDF final de seis páginas
 validado. BQS habilitado e selecionado na tela Novo relatório, com continuidade
 para a planilha disponível. Evidências em deployment.md e
 output/bqs-layout-20261116/. T-012 a T-014 concluídos.
+
+## Revisão de 01/12/2026
+
+- [x] T-015 Conferir o XLSX e o Word revisados, mapear os campos e preparar uma
+  cópia da planilha com os três totais corrigidos.
+- [x] T-016 Integrar a spec e o template v3 ao worker, com registro aditivo.
+- [x] T-017 Validar localmente dados, tabelas, fotos, Word, PDF e o ciclo de
+  edição e reabertura no Collabora com um host WOPI de teste.
+- [ ] T-018 Homologar no ambiente de destino e publicar a v3 para novos relatórios.
+
+A prévia passou pelo Collabora CODE 26.04.1.4 com 21 entradas do sumário
+conferidas. Os ensaios locais cobriram uma edição pelo editor, PutFile, reabertura
+e a edição no PDF, além de duas gravações nativas com troca de fotos. A migration
+0032 registra a spec sem alterar o ponteiro ativo. Os originais e as evidências
+da vistoria ficam no diretório privado do trabalho.
