@@ -46,7 +46,7 @@ export function coerceField(
     !field.required &&
     (field.type === 'date' || field.type === 'time') &&
     typeof raw === 'string' &&
-    /^(?:-|n\/a)$/i.test(raw.trim())
+    /^(?:-|n\/a|n\/i)$/i.test(raw.trim())
   )
     return { value: null };
   switch (field.type) {

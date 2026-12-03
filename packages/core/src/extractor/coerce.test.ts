@@ -196,7 +196,7 @@ describe('coerceField — datas textuais e ausências explícitas', () => {
       expect(coerceField(raw, dateField).error).toBeDefined();
     },
   );
-  it.each(['-', 'N/A', 'n/a'])(
+  it.each(['-', 'N/A', 'n/a', 'N/I', ' n/i '])(
     'ausência em data/hora opcional preserva null: %s',
     (raw) => {
       expect(coerceField(raw, dateField)).toEqual({ value: null });
@@ -206,7 +206,7 @@ describe('coerceField — datas textuais e ausências explícitas', () => {
       expect(
         coerceField(raw, { ...dateField, required: true }).error,
       ).toBeDefined();
-      expect(coerceField(raw, strField)).toEqual({ value: raw });
+      expect(coerceField(raw, strField)).toEqual({ value: raw.trim() });
     },
   );
 });
