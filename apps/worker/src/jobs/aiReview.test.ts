@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { aiWarningsToIssues, buildReviewPrompt } from './aiReview';
 import type { ReportSpec } from '@naabsa/core';
@@ -140,4 +141,41 @@ describe('buildReviewPrompt (010/T-007)', () => {
     expect(userText).not.toContain('fin_fig_diff_pct');
     expect(userText).toMatch(/array JSON/i);
   });
+
+  it.each([
+    { opening: null, closing: 0, type: 'N/A', expected: false },
+    { opening: null, closing: 92, type: 'Electronic', expected: false },
+    { opening: 0, closing: 92, type: 'N/A', expected: false },
+    { opening: 0, closing: 92, type: 'Electronic', expected: true },
+  ])(
+    'só compara a quantidade com leituras disponíveis no BQS (%j)',
+    ({ opening, closing, type, expected }) => {
+      const bqsSpec = JSON.parse(
+        readFileSync(
+          new URL(
+            '../../../../tests/fixtures/specs/bqs.v4.json',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      ) as ReportSpec;
+      const { userText } = buildReviewPrompt(
+        bqsSpec,
+        null,
+        {
+          barge_open_flowmeter: opening,
+          barge_close_flowmeter: closing,
+          barge_flowmeter_type: type,
+          barge_flowmeter_quantity: '92',
+          barge_delivered: 405.25,
+        },
+        {},
+      );
+
+      expect(userText.includes('"field":"barge_flowmeter_quantity"')).toBe(
+        expected,
+      );
+      expect(userText).toContain('"field":"barge_delivered"');
+    },
+  );
 });

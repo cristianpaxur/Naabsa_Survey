@@ -172,6 +172,37 @@ it('reconhece a planilha anterior e recusa coordenadas desconhecidas antes de ex
   expect(unknown.tables).toEqual({});
 });
 
+it.each([
+  ['SUM(L60:L77)', 0.375, 124.5],
+  ['SUM($L$60:$L$77)', 0, 124.125],
+  ['SUM(L61:L77)', 0.375, 0.375],
+  ['SUM(L60:L77)', 0.376, 0.376],
+])(
+  'confere o total IN VAC com fórmula %s e cache %d',
+  async (formula, result, expected) => {
+    const { workbook } = currentWorkbook();
+    const vessel = workbook.getWorksheet('Vessel')!;
+    set(vessel, {
+      A53: 'TANQUE ANTES DA LINHA 60',
+      L53: 124.125,
+      A61: 'TANQUE DEPOIS DA LINHA 60',
+      L61: result === 0 ? 0 : 0.375,
+      L62: { formula: 'IF(A62="","",10)' },
+      L78: { formula, result },
+      M78: 124.2,
+    });
+    vessel.getCell('L78').numFmt = '#,##0.000';
+    const reloaded = new ExcelJS.Workbook();
+    await reloaded.xlsx.load(await workbook.xlsx.writeBuffer());
+
+    const extracted = runExtraction(reloaded, spec);
+    expect(extracted.data.vessel_close_vac).toBeCloseTo(expected, 6);
+    expect(extracted.data.vessel_close_air).toBe(124.2);
+    expect(extracted.numberFormats.vessel_close_vac).toBe(3);
+    expect(reloaded.getWorksheet('Vessel')!.getCell('L78').result).toBe(result);
+  },
+);
+
 it('preenche o Word com valores independentes por etapa e mantém zero e ausências', async () => {
   const { workbook } = currentWorkbook();
   const { data, tables } = runExtraction(workbook, spec);

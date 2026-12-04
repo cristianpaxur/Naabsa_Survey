@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ExcelJS from 'exceljs';
 import { confirmData, getReviewStatus, setOverride, retryAiReview } from './review';
+import bqsSpec from '../../../../tests/fixtures/specs/bqs.v4.json';
 import draftSurveySpec from '../../../../tests/fixtures/specs/draft_survey.v1.json';
 
 const memory = vi.hoisted(() => ({ user: true, row: {} as Record<string, any>, concurrent: false }));
@@ -48,6 +49,37 @@ beforeEach(() => {
   };
 });
 describe('revisão integrada nas server actions', () => {
+  it('recupera o total BQS de um relatório salvo e conserva o ajuste do operador', async () => {
+    const workbook = new ExcelJS.Workbook();
+    const vessel = workbook.addWorksheet('Vessel');
+    vessel.getCell('A53').value = 'Tanque inicial da tabela';
+    vessel.getCell('L53').value = 124.125;
+    vessel.getCell('A61').value = 'Tanque final da tabela';
+    vessel.getCell('L61').value = 0.375;
+    vessel.getCell('L78').value = { formula: 'SUM(L60:L77)', result: 0.375 };
+    const spreadsheet = await workbook.xlsx.writeBuffer();
+    download.mockResolvedValue({ data: { arrayBuffer: async () => spreadsheet }, error: null });
+    const extracted = { vessel_close_vac: 0.375 };
+    memory.row.report_specs.spec = bqsSpec;
+    memory.row.spreadsheet_path = 'r1/spreadsheet.xlsx';
+    memory.row.extracted_data = extracted;
+    memory.row.extraction_issues = [
+      { field: 'vessel_close_vac', cell: 'L78', level: 'warning', origin: 'ai', message: 'Total incompatível' },
+    ];
+    memory.row.ai_review = { status: 'done', data: extracted };
+
+    const status = await getReviewStatus('r1');
+    if ('error' in status) throw new Error(status.error);
+    expect(status.issues).not.toContainEqual(expect.objectContaining({ field: 'vessel_close_vac' }));
+    expect(await setOverride('r1', 'vessel_close_vac', null)).toMatchObject({
+      savedField: { value: 124.5, isOverride: false },
+    });
+    expect(await setOverride('r1', 'vessel_close_vac', 125.1)).toMatchObject({
+      savedField: { value: 125.1, isOverride: true },
+    });
+    expect(memory.row.extracted_data).toEqual({ vessel_close_vac: 0.375 });
+  });
+
   it('consulta O19 na planilha de um relatório antigo com o espelho C38 desatualizado', async () => {
     const workbook = new ExcelJS.Workbook();
     workbook.addWorksheet('Intermediario').getCell('O19').value = {

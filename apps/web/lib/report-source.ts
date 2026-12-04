@@ -1,13 +1,13 @@
 import ExcelJS from 'exceljs';
 import {
-  needsDraftSurveySourceRecovery,
-  recoverDraftSurveySourceData,
+  needsReportSourceRecovery,
+  recoverReportSourceData,
   type FieldValue,
   type ReportSpec,
 } from '@naabsa/core';
 
 /** Relatórios já extraídos consultam as abas de origem sem alterar os dados salvos. */
-export async function loadDraftSurveySourceData(
+export async function loadReportSourceData(
   reportId: string,
   spreadsheetPath: string | null | undefined,
   spec: ReportSpec,
@@ -17,7 +17,7 @@ export async function loadDraftSurveySourceData(
   const data = extracted ?? {};
   if (
     spreadsheetPath !== `${reportId}/spreadsheet.xlsx` ||
-    !needsDraftSurveySourceRecovery(spec, variant, data)
+    !needsReportSourceRecovery(spec, variant, data)
   ) {
     return data;
   }
@@ -31,7 +31,7 @@ export async function loadDraftSurveySourceData(
 
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(await blob.arrayBuffer());
-    return recoverDraftSurveySourceData(workbook, spec, variant, data);
+    return recoverReportSourceData(workbook, spec, variant, data);
   } catch {
     return data;
   }

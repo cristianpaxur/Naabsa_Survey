@@ -22,7 +22,7 @@ import {
   type NumberFormatMap,
 } from '@naabsa/core';
 import { groupBySectionOrdered, resolveEffectiveNumberFormats } from '@/lib/effective-values';
-import { loadDraftSurveySourceData } from '@/lib/draft-survey-source';
+import { loadReportSourceData } from '@/lib/report-source';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ReviewClient } from '@/components/review/ReviewClient';
 import { ReuploadPanel } from '@/components/review/ReuploadPanel';
@@ -135,7 +135,7 @@ export default async function ReviewPage({ params }: PageProps) {
   // Calcular valores efetivos e issues iniciais
   const variant = row.variant;
   const original = row.extracted_data ?? {};
-  const extracted = await loadDraftSurveySourceData(id, row.spreadsheet_path, spec, variant, original);
+  const extracted = await loadReportSourceData(id, row.spreadsheet_path, spec, variant, original);
   const overrides = row.operator_overrides ?? {};
 
   const sections = groupBySectionOrdered(spec, variant, extracted, overrides, row.extracted_number_formats ?? {}, row.operator_number_formats ?? {});

@@ -10,7 +10,7 @@ import {
 import { createClient } from '@/lib/supabase/server';
 import type { ServerClient } from '@/lib/supabase/server';
 import { audit } from '@/lib/audit';
-import { loadDraftSurveySourceData } from '@/lib/draft-survey-source';
+import { loadReportSourceData } from '@/lib/report-source';
 import { transition } from '@/lib/state-machine';
 import {
   pendingRequiredSlots,
@@ -335,7 +335,7 @@ export async function advance(
   if (!spec) return { error: 'Spec não encontrado.' };
   if (spec.report_type === 'draft_survey') {
     const variant = report.variant ?? null;
-    const extracted = await loadDraftSurveySourceData(
+    const extracted = await loadReportSourceData(
       reportId, report.spreadsheet_path, spec, variant, report.extracted_data,
     );
     const data = resolveReportData(

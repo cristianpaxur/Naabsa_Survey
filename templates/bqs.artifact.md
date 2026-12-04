@@ -59,7 +59,13 @@ quantidades em `Barge!M45:M47` se referem à transferência inteira e aparecem e
 
 O original incluía `Vessel!H78`, `K78` e `L78` com somas de 60 a
 77. A cópia conferida usa 53 a 77 nas três fórmulas e mantém `M78` e
-`L83:L86`. A auditoria sinaliza um total IN VAC parcial.
+`L83:L86`. Quando o cache de `Vessel!L78` confirma o subtotal da fórmula
+`SUM(L60:L77)`, o BQS v3/v4 usa a soma completa dos tanques, de 53 a 77.
+Relatórios já extraídos recuperam esse total da planilha original antes dos
+ajustes do operador. A auditoria continua conferindo os totais com as tabelas.
+
+A IA só compara a quantidade pelo fluxômetro quando há leituras de abertura e
+fechamento e o instrumento não está marcado como indisponível.
 
 Para reproduzir a spec e o template, execute `python scripts/build_bqs_spec_v3.py`
 e `python scripts/build_bqs_template_v3.py` na raiz do projeto. O segundo

@@ -1,3 +1,5 @@
+import type { FieldValue } from './types';
+
 /** Campos calculados pela própria planilha e que não devem gerar avisos. */
 const CALCULATED_DIFFERENCE_FIELDS = new Set([
   'int_fig_diff_mt',
@@ -11,6 +13,29 @@ const TONNAGE_FIELDS = new Set(['net_tonnage', 'gross_tonnage', 'summer_dwt']);
 
 export function isCalculatedDifferenceField(field: string): boolean {
   return CALCULATED_DIFFERENCE_FIELDS.has(field);
+}
+
+export function isAiReviewField(
+  field: string,
+  data: Record<string, FieldValue>,
+): boolean {
+  if (isCalculatedDifferenceField(field)) return false;
+  if (field !== 'barge_flowmeter_quantity') return true;
+
+  const {
+    barge_open_flowmeter: opening,
+    barge_close_flowmeter: closing,
+    barge_flowmeter_type: type,
+  } = data;
+  // O modelo pode manter um valor digitado na quantidade quando o instrumento não foi usado.
+  return (
+    typeof opening === 'number' &&
+    Number.isFinite(opening) &&
+    typeof closing === 'number' &&
+    Number.isFinite(closing) &&
+    (typeof type !== 'string' ||
+      !/^(?:n\/[ai]|out of order)$/i.test(type.trim()))
+  );
 }
 
 export function displayDecimalsForField(

@@ -12,9 +12,9 @@ import ExcelJS from 'exceljs';
 import {
   collectFields,
   formatNumberWithDecimals,
-  isCalculatedDifferenceField,
-  needsDraftSurveySourceRecovery,
-  recoverDraftSurveySourceData,
+  isAiReviewField,
+  needsReportSourceRecovery,
+  recoverReportSourceData,
   resolveDisplayDecimals,
   resolveReportData,
   type ReportSpec,
@@ -57,8 +57,7 @@ export function buildReviewPrompt(
 ): { system: string; userText: string } {
   const fields = collectFields(spec, variant, data)
     .filter(
-      ([name, def]) =>
-        def.ai_review !== false && !isCalculatedDifferenceField(name),
+      ([name, def]) => def.ai_review !== false && isAiReviewField(name, data),
     )
     .map(([name, def]) => {
       const value = data[name] ?? null;
@@ -271,14 +270,14 @@ export async function aiReview(
     let extracted = r.extracted_data;
     if (
       r.spreadsheet_path === `${reportId}/spreadsheet.xlsx` &&
-      needsDraftSurveySourceRecovery(spec, r.variant, extracted)
+      needsReportSourceRecovery(spec, r.variant, extracted)
     ) {
       try {
         const { data: blob, error } = await svc.storage.from('reports').download(r.spreadsheet_path);
         if (!error && blob) {
           const workbook = new ExcelJS.Workbook();
           await workbook.xlsx.load(await blob.arrayBuffer());
-          extracted = recoverDraftSurveySourceData(workbook, spec, r.variant, extracted);
+          extracted = recoverReportSourceData(workbook, spec, r.variant, extracted);
         }
       } catch {
         // Mantém os dados extraídos se o arquivo original estiver indisponível.
@@ -288,7 +287,7 @@ export async function aiReview(
     const effective: Record<string, FieldValue> = {};
     const numberFormats: NumberFormatMap = {};
     for (const [name, def] of collectFields(spec, r.variant, reportData)) {
-      if (def.ai_review === false || isCalculatedDifferenceField(name))
+      if (def.ai_review === false || !isAiReviewField(name, reportData))
         continue;
       cells.set(name, def.cell ?? null);
       effective[name] = reportData[name] ?? null;

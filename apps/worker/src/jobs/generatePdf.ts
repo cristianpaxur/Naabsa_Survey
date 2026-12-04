@@ -21,7 +21,7 @@ import {
   resolveDisplayDecimals,
   resolveVariant,
   normalizeCell,
-  recoverDraftSurveySourceData,
+  recoverReportSourceData,
   DRAFT_SURVEY_SHEET_PHASES,
   DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD,
   draftSurveySheetImagePath,
@@ -312,8 +312,8 @@ export async function buildWorkingDocx(
     row.type_slug === 'msc' || legacyDraftSurvey
       ? { ...currentExtraction?.data, ...extracted }
       : extracted;
-  const sourceData = wb && row.type_slug === 'draft_survey'
-    ? recoverDraftSurveySourceData(wb, spec, variant, assemblyExtracted)
+  const sourceData = wb
+    ? recoverReportSourceData(wb, spec, variant, assemblyExtracted)
     : assemblyExtracted;
   const data = resolveReportData(spec, variant, sourceData, overrides);
   const hasIntermediate = hasDraftSurveyIntermediate(data);

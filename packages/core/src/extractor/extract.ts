@@ -29,10 +29,16 @@ import {
   isDraftSurveyIntermediateField,
 } from '../draft-survey-intermediate';
 import { resolveFieldValue } from '../resolveFieldValue';
-import { coerceField, isTimeValue, type RawCellValue } from './coerce';
+import {
+  coerceField,
+  isEmptyCell,
+  isTimeValue,
+  type RawCellValue,
+} from './coerce';
 
 // Keep the detected layout with the extracted values for review and rebuilding.
 const LEGACY_LAYOUT_FIELD = '__legacy_layout';
+const BQS_VESSEL_CLOSE_VAC = 'vessel_close_vac';
 
 interface DraftSurveyPhaseTimeSource {
   mirror: string;
@@ -206,7 +212,7 @@ export function extract(
     workbook, spec, skipIntermediate, tableRanges,
   );
   return {
-    data,
+    data: recoverBqsVesselCloseVac(workbook, spec, data),
     numberFormats,
     tables,
     issues: [...issues, ...tableIssues],
@@ -245,11 +251,74 @@ function readDraftSurveyPhaseTime(
   return isTimeValue(value) ? value : null;
 }
 
-export function needsDraftSurveySourceRecovery(
+function hasBqsVesselCloseVacSource(spec: ReportSpec): boolean {
+  const field = spec.source.common.fields[BQS_VESSEL_CLOSE_VAC];
+  return (
+    spec.report_type === 'bqs' &&
+    (spec.version === 3 || spec.version === 4) &&
+    field?.type === 'number' &&
+    !field.row_anchor &&
+    field.sheet === 'Vessel' &&
+    field.cell === 'L78' &&
+    spec.source.tables?.some(
+      (table) => table.id === 'vessel_close' && table.sheet === 'Vessel' && table.range === 'A53:M77',
+    ) === true
+  );
+}
+
+function recoverBqsVesselCloseVac(
+  workbook: ExcelJS.Workbook,
+  spec: ReportSpec,
+  extracted: Record<string, FieldValue>,
+): Record<string, FieldValue> {
+  const savedTotal = extracted[BQS_VESSEL_CLOSE_VAC];
+  if (typeof savedTotal !== 'number' || !hasBqsVesselCloseVacSource(spec))
+    return extracted;
+
+  const vessel = workbook.getWorksheet('Vessel');
+  if (!vessel) return extracted;
+  const totalCell = vessel.getCell('L78');
+  const formula = totalCell.formula?.replace(/[\s$]/g, '').toUpperCase();
+  if (
+    formula !== 'SUM(L60:L77)' ||
+    normalizeWorksheetCell(totalCell) !== savedTotal
+  )
+    return extracted;
+
+  // Confirme o subtotal do modelo antes de incluir as linhas de tanque omitidas.
+  let subtotal = 0;
+  let total = 0;
+  for (let row = 53; row <= 77; row++) {
+    const value = normalizeWorksheetCell(vessel.getCell(`L${row}`));
+    if (
+      isEmptyCell(value) &&
+      isEmptyCell(normalizeWorksheetCell(vessel.getCell(`A${row}`)))
+    )
+      continue;
+    if (typeof value !== 'number' || !Number.isFinite(value)) return extracted;
+    total += value;
+    if (row >= 60) subtotal += value;
+  }
+  if (
+    !Number.isFinite(total) ||
+    Math.abs(subtotal - savedTotal) > 0.000001 ||
+    total === savedTotal
+  )
+    return extracted;
+
+  return { ...extracted, [BQS_VESSEL_CLOSE_VAC]: total };
+}
+
+export function needsReportSourceRecovery(
   spec: ReportSpec,
   variant: string | null,
   extracted: Record<string, FieldValue>,
 ): boolean {
+  if (spec.report_type === 'bqs')
+    return (
+      typeof extracted[BQS_VESSEL_CLOSE_VAC] === 'number' &&
+      hasBqsVesselCloseVacSource(spec)
+    );
   if (spec.report_type !== 'draft_survey') return false;
   if (
     !Object.hasOwn(extracted, DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD) &&
@@ -262,12 +331,13 @@ export function needsDraftSurveySourceRecovery(
 }
 
 /** Recupera os valores da planilha original antes de aplicar as correções do operador. */
-export function recoverDraftSurveySourceData(
+export function recoverReportSourceData(
   workbook: ExcelJS.Workbook,
   spec: ReportSpec,
   variant: string | null,
   extracted: Record<string, FieldValue>,
 ): Record<string, FieldValue> {
+  if (spec.report_type === 'bqs') return recoverBqsVesselCloseVac(workbook, spec, extracted);
   if (spec.report_type !== 'draft_survey') return extracted;
   const data = { ...extracted };
   if (!Object.hasOwn(data, DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD)) {

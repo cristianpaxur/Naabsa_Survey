@@ -45,6 +45,23 @@ describe('proveniência da precisão analisada pela IA', () => {
   });
 });
 describe('avisos persistidos e versão dos dados', () => {
+  it('oculta o aviso antigo sobre quantidade de um fluxômetro sem leituras', () => {
+    const flowmeter: Issue = {
+      ...warning,
+      field: 'barge_flowmeter_quantity',
+      cell: 'M58',
+      message: 'Quantidade incompatível',
+    };
+    const effective = {
+      imo: '123',
+      barge_open_flowmeter: null,
+      barge_close_flowmeter: 0,
+      barge_flowmeter_type: 'N/A',
+      barge_flowmeter_quantity: '92',
+    };
+    expect(mergeReviewIssues([], [flowmeter, warning], effective, effective, null)).toEqual([warning]);
+  });
+
   it('exibe aviso legado e deduplica resultados repetidos', () => {
     expect(mergeReviewIssues([], [warning, warning], { imo: '123' }, { imo: '123' }, null)).toEqual([warning]);
   });

@@ -13,7 +13,7 @@ import { audit } from '@/lib/audit';
 import { mergeReviewIssues, type AiReviewState } from '@/lib/ai-review';
 import { requestAiReview } from '@/lib/request-ai-review';
 import { resolveEffectiveNumberFormats } from '@/lib/effective-values';
-import { loadDraftSurveySourceData } from '@/lib/draft-survey-source';
+import { loadReportSourceData } from '@/lib/report-source';
 import { resolveDisplayDecimals, type NumberFormatMap } from '@naabsa/core/number-format';
 import {
   validate,
@@ -101,7 +101,7 @@ async function fetchReport(
     status: raw.status,
     variant: raw.variant,
     extracted_data: raw.extracted_data ?? {},
-    source_data: await loadDraftSurveySourceData(raw.id, raw.spreadsheet_path, spec, raw.variant, raw.extracted_data),
+    source_data: await loadReportSourceData(raw.id, raw.spreadsheet_path, spec, raw.variant, raw.extracted_data),
     operator_overrides: raw.operator_overrides,
     extracted_number_formats: raw.extracted_number_formats,
     operator_number_formats: raw.operator_number_formats,
