@@ -1,5 +1,6 @@
 /** BQS adapter. All cell addresses live in the spec; Word owns the layout. */
 import { readFile } from 'node:fs/promises';
+import { pendingExtractionIssues } from '@naabsa/core/review-policy';
 import type ExcelJS from 'exceljs';
 import Docxtemplater from 'docxtemplater';
 import ImageModule from 'docxtemplater-image-module-free';
@@ -74,9 +75,7 @@ export function getBqsBlockingIssues(
   overrides: Record<string, FieldValue>,
 ): Issue[] {
   return [
-    ...extractedIssues.filter(
-      (i) => i.origin === 'extraction' && !Object.hasOwn(overrides, i.field),
-    ),
+    ...pendingExtractionIssues(extractedIssues, overrides),
     ...validate(data, spec, null),
   ].filter((i) => i.level === 'error');
 }

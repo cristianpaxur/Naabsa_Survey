@@ -89,7 +89,8 @@ export function ReviewClient({
     finally { setRetrying(false); }
   }
 
-  const totalFields = sections.reduce((acc, s) => acc + s.fields.length, 0);
+  const fields = new Set(sections.flatMap((section) => section.fields.map((field) => field.name)));
+  const generalIssues = issues.filter((issue) => issue.origin === 'extraction' && !fields.has(issue.field));
 
   function issuesForField(name: string): Issue[] {
     return issues.filter((i) => i.field === name);
@@ -115,6 +116,13 @@ export function ReviewClient({
             </button>
           )}
         </div>
+        {generalIssues.length > 0 && (
+          <ul aria-label="Falhas de leitura da planilha" style={{ color: '#bf2c30', fontSize: 13 }}>
+            {generalIssues.map((issue) => (
+              <li key={`${issue.field}-${issue.message}`}>{issue.message}</li>
+            ))}
+          </ul>
+        )}
         {sections.map((section) => (
           <section key={section.section} style={{ marginBottom: 32 }}>
             <h2
@@ -161,7 +169,7 @@ export function ReviewClient({
       <PendingPanel
         reportId={reportId}
         issues={issues}
-        totalFields={totalFields}
+        totalFields={fields.size}
         saving={saving > 0}
       />
     </div>

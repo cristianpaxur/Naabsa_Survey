@@ -496,4 +496,36 @@ describe('job real aiReview com transporte/banco simulados', () => {
     expect(memory.row.ai_review.status).toBe('done');
     expect(memory.auditCount).toBe(1);
   });
+
+  it('persiste avisos úteis da cronologia BQS mesmo se a IA sinalizar campos vazios de eventos pontuais', async () => {
+    const fields = Object.fromEntries(
+      ['arrival_end', 'departure_end', 'bunkering_end', 'bunkering_completed_date', 'bunkering_completed_start', 'meeting_end']
+        .map((field) => [field, { type: 'time', label: field, cell: 'E20', section: 'Cronologia' }]),
+    );
+    fields.bunkering_completed_date!.type = 'date';
+    memory.spec = { ...memory.spec, report_type: 'bqs', source: { common: { fields } } };
+    memory.row.extracted_data = {
+      arrival_end: null, departure_end: null, bunkering_end: null, meeting_end: '23:20',
+      bunkering_completed_date: '2026-11-02', bunkering_completed_start: '00:00',
+    };
+    const issue = (field: string) => ({ field, message: 'Conferir cronologia' });
+    let prompt = '';
+    const fetchFn: typeof fetch = async (input, init) => {
+      prompt = String(init?.body);
+      return transport(JSON.stringify(
+        ['arrival_end', 'departure_end', 'bunkering_end', 'meeting_end'].map(issue),
+      ))(input, init);
+    };
+
+    await aiReview(payload, { fetchFn, audit: async () => {} });
+
+    expect(memory.row.ai_review.status).toBe('done');
+    expect(memory.row.extraction_issues).toEqual([
+      { ...issue('meeting_end'), origin: 'ai', level: 'warning', cell: 'E20' },
+    ]);
+    expect(prompt).toContain('BQS');
+    expect(prompt).toContain('bunkering_completed_start');
+    expect(prompt).not.toContain('Draft Survey');
+  });
+
 });

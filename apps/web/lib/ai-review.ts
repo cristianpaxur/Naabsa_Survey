@@ -1,5 +1,5 @@
 import type { FieldValue, Issue, NumberFormatMap } from '@naabsa/core';
-import { isAiReviewField } from '@naabsa/core/review-policy';
+import { isAiReviewField, pendingExtractionIssues } from '@naabsa/core/review-policy';
 
 export interface AiReviewState {
   status: 'queued' | 'running' | 'done' | 'error' | 'disabled' | 'stale';
@@ -20,12 +20,16 @@ export function mergeReviewIssues(
   extracted: Record<string, FieldValue>,
   state: AiReviewState | null | undefined,
   effectiveNumberFormats: NumberFormatMap = {},
+  context?: { reportType: string; overrides: Record<string, FieldValue> },
 ): Issue[] {
   const snapshot = state?.data ?? extracted; // avisos legados analisavam extracted_data
   const unique = new Map<string, Issue>();
-  for (const issue of [...deterministic, ...(persisted ?? []).filter((i) => {
+  const extraction = context?.reportType === 'bqs'
+    ? pendingExtractionIssues(persisted, context.overrides)
+    : [];
+  for (const issue of [...extraction, ...deterministic, ...(persisted ?? []).filter((i) => {
     if (i.origin !== 'ai') return false;
-    if (!isAiReviewField(i.field, effective)) return false;
+    if (!isAiReviewField(i.field, effective, context?.reportType)) return false;
     const fields = state?.dependencies?.[i.field] ?? [i.field];
     return [i.field, ...fields].every((f) =>
       Object.hasOwn(snapshot, f) && effective[f] === snapshot[f]

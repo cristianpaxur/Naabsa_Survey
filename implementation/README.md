@@ -28,7 +28,7 @@
 | [016](./016-msc-functional/spec.md) | MSC funcional de ponta a ponta | correção do modelo MSC aprovado | 🟠 Código e validação local concluídos | 8/8 (ativação em nuvem pendente) |
 | [017](./017-msc-feedback-video/spec.md) | Correções MSC a partir do vídeo de 02/10/2026 e do Word de exemplo | feedback do usuário | 🟡 ECR e Word publicados e validados | 13/14 (9/9 páginas idênticas no ensaio Word; geração real de seis páginas conferida no Collabora; ativação DAMLA pendente) |
 | [018](./018-msc-client-feedback/spec.md) | Correções MSC de quantidades, fotos e Word | feedback do cliente | 🟠 Seções 3.5 a 3.7 validadas localmente | 23/24; XLSX revisado e ativação da 0031 pendentes |
-| [019](./019-bqs/spec.md) | BQS: planilha e modelo Word | segunda revisão de 01/12/2026 | 🟠 BQS v4 em homologação | 20/21. V3 ativa em produção e v4 preparada |
+| [019](./019-bqs/spec.md) | BQS: planilha e modelo Word | segunda revisão de 01/12/2026 | 🟠 BQS v4 em homologação | 21/22. V3 ativa em produção, v4 preparada e revisão validada localmente |
 | [020](./020-dynamic-toc/spec.md) | Índice com páginas atualizáveis | correção do feedback do cliente | 🟠 Código validado localmente | 4/5; homologação online pendente |
 | [021](./021-editor-page-numbering/spec.md) | Salvamento do Collabora e numeração após Contents | feedback do cliente | 🟠 Código e PDF validados localmente | 5/6; publicação e homologação online pendentes |
 

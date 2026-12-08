@@ -285,4 +285,44 @@ describe('revisão integrada nas server actions', () => {
     memory.user = false;
     expect(await retryAiReview('r1')).toHaveProperty('error'); expect(request).not.toHaveBeenCalled();
   });
+
+  it('mostra a falha de leitura do BQS até a correção explícita do campo', async () => {
+    memory.row.report_specs.spec = {
+      ...memory.row.report_specs.spec,
+      report_type: 'bqs',
+      source: { common: { fields: {
+        meeting_end: { type: 'time', label: 'Fim da reunião', cell: 'F22', section: 'Cronologia' },
+      } } },
+    };
+    memory.row.extracted_data = { meeting_end: null };
+    const extractionError = {
+      field: 'meeting_end', cell: 'F23', origin: 'extraction', level: 'error',
+      message: "Hora inválida: 'falha de cálculo'.",
+    };
+    memory.row.extraction_issues = [extractionError];
+    memory.row.ai_review = { status: 'disabled' };
+
+    expect(await getReviewStatus('r1')).toMatchObject({ issues: [extractionError] });
+    expect(await confirmData('r1')).toHaveProperty('error');
+    expect(await setOverride('r1', 'meeting_end', '00:00')).toMatchObject({ issues: [] });
+    expect(await getReviewStatus('r1')).toMatchObject({ issues: [] });
+    expect(await confirmData('r1')).toEqual({ ok: true });
+  });
+
+  it('filtra falsos avisos já salvos e preserva dúvidas reais sobre cronologia BQS', async () => {
+    memory.row.report_specs.spec = bqsSpec;
+    const extracted = {
+      arrival_end: null, departure_end: null, bunkering_end: null, meeting_end: '23:20',
+      bunkering_completed_date: '2026-11-02', bunkering_completed_start: '00:00',
+    };
+    const warning = (field: string) => ({ field, cell: null, level: 'warning', origin: 'ai', message: 'Conferir horário' });
+    memory.row.extracted_data = extracted;
+    memory.row.extraction_issues = ['arrival_end', 'departure_end', 'bunkering_end', 'meeting_end'].map(warning);
+    memory.row.ai_review = { status: 'done', data: extracted };
+
+    const status = await getReviewStatus('r1');
+    if ('error' in status) throw new Error(status.error);
+    expect(status.issues.filter(i => i.origin === 'ai')).toEqual([warning('meeting_end')]);
+  });
+
 });

@@ -96,3 +96,14 @@ O [registro do deploy](deployment.md#publicação-do-bqs-v3-em-01122026) contém
   totais do navio em uma cópia.
 - [x] T-020 Integrar a BQS v4 com dez tanques e os valores do inspetor por etapa.
 - [ ] T-021 Homologar no ambiente de destino e ativar a BQS v4.
+
+## Revisão de dados BQS em 08/12/2026
+
+- [x] T-022 Exibir a versão do mapeamento e os erros de leitura na revisão do
+  BQS. Filtrar avisos indevidos de horários opcionais e do término já registrado.
+
+Validação local com a planilha conferida da revisão de dezembro. A spec v4
+extraiu 138 campos sem pendências. O término às 01:00 do dia seguinte apareceu
+na revisão e nos dados do Time Log enviados ao Word. O ensaio simulou avisos de
+IA e confirmou a mensagem de origem após provocar um rótulo incompatível e um
+horário ilegível.

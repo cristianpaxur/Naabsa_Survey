@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   displayDecimalsForField,
+  isAiReviewField,
   isCalculatedDifferenceField,
 } from './review-policy';
 
@@ -22,6 +23,29 @@ describe('política de revisão do Draft Survey', () => {
     'exibe %s com três casas decimais mesmo em specs antigas',
     (field) => {
       expect(displayDecimalsForField(field, 0)).toBe(3);
+    },
+  );
+});
+
+describe('cronologia BQS na revisão por IA', () => {
+  it.each([
+    { end: null, completion: null, expected: true },
+    { end: null, completion: '00:00', expected: false },
+    { end: '22:45', completion: '00:00', expected: true },
+  ])(
+    'mantém a revisão do fim conforme o registro da operação (%j)',
+    ({ end, completion, expected }) => {
+      expect(
+        isAiReviewField(
+          'bunkering_end',
+          {
+            bunkering_end: end,
+            bunkering_completed_date: completion === null ? null : '2026-11-02',
+            bunkering_completed_start: completion,
+          },
+          'bqs',
+        ),
+      ).toBe(expected);
     },
   );
 });

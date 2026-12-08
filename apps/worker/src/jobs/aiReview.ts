@@ -57,7 +57,7 @@ export function buildReviewPrompt(
 ): { system: string; userText: string } {
   const fields = collectFields(spec, variant, data)
     .filter(
-      ([name, def]) => def.ai_review !== false && isAiReviewField(name, data),
+      ([name, def]) => def.ai_review !== false && isAiReviewField(name, data, spec.report_type),
     )
     .map(([name, def]) => {
       const value = data[name] ?? null;
@@ -67,6 +67,9 @@ export function buildReviewPrompt(
         field: name,
         label: def.label,
         type: def.type,
+        ...(spec.report_type === 'bqs'
+          ? { section: def.section, required: def.required === true }
+          : {}),
         ...(def.unit ? { unit: def.unit } : {}),
         ...(def.type === 'number'
           ? {
@@ -82,13 +85,19 @@ export function buildReviewPrompt(
         value,
       };
     });
+  const context = spec.report_type === 'bqs'
+    ? 'Você é um revisor de dados de BQS (vistoria de quantidade de combustível). ' +
+      'Embarque, chegada da barcaça e desembarque são eventos pontuais com um único horário. ' +
+      'Quando disponíveis, bunkering_completed_date e bunkering_completed_start registram o término do abastecimento, inclusive em outra data. ' +
+      'Na seção Cronologia, sinalize campos vazios somente quando required=true. '
+    : 'Você é um revisor de dados de Draft Survey (vistoria marítima de calado). ' +
+      'Nos campos net_tonnage, gross_tonnage e summer_dwt com valor positivo menor que 1000, ' +
+      'a planilha de Draft Survey usa a convenção de milhares de toneladas (por exemplo, 81.000 representa cerca de 81 mil toneladas). ' +
+      'Aplique essa convenção antes de comparar tonelagem com as dimensões do navio e não sinalize truncamento apenas por essa escala. ';
   const system =
-    'Você é um revisor de dados de Draft Survey (vistoria marítima de calado). ' +
+    context +
     'Receberá campos extraídos de uma planilha (rótulo, tipo, unidade, limites, precisão de exibição e valor). ' +
     'Zeros decimais à direita são metadados de exibição: o JSON numérico 81 e o display_value 81.000 representam o mesmo valor informado. ' +
-    'Nos campos net_tonnage, gross_tonnage e summer_dwt com valor positivo menor que 1000, ' +
-    'a planilha de Draft Survey usa a convenção de milhares de toneladas (por exemplo, 81.000 representa cerca de 81 mil toneladas). ' +
-    'Aplique essa convenção antes de comparar tonelagem com as dimensões do navio e não sinalize truncamento apenas por essa escala. ' +
     'Sinalize APENAS valores claramente suspeitos: fora dos limites, formato implausível ou ' +
     'contradições óbvias entre campos relacionados. Não invente campos. Seja conservador — ' +
     'poucos avisos, alta precisão. Nunca bloqueie; apenas sugira.';
@@ -287,7 +296,7 @@ export async function aiReview(
     const effective: Record<string, FieldValue> = {};
     const numberFormats: NumberFormatMap = {};
     for (const [name, def] of collectFields(spec, r.variant, reportData)) {
-      if (def.ai_review === false || !isAiReviewField(name, reportData))
+      if (def.ai_review === false || !isAiReviewField(name, reportData, spec.report_type))
         continue;
       cells.set(name, def.cell ?? null);
       effective[name] = reportData[name] ?? null;

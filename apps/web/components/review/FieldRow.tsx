@@ -169,7 +169,12 @@ export function FieldRow({
             >
               {issue.level === 'error' ? 'ERRO' : issue.origin === 'ai' ? 'AVISO IA' : 'AVISO'}
             </span>
-            {issue.message}
+            <span>
+              {issue.origin === 'extraction' && issue.cell && (
+                <strong>{def.sheet ? `${def.sheet}!` : ''}{issue.cell}{' · '}</strong>
+              )}
+              {issue.message}
+            </span>
           </div>
         ))}
 

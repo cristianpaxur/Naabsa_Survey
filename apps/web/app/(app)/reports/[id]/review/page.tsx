@@ -151,6 +151,7 @@ export default async function ReviewPage({ params }: PageProps) {
     resolveEffectiveNumberFormats(
       spec, variant, row.extracted_number_formats ?? {}, row.operator_number_formats ?? {}, overrides, extracted,
     ),
+    { reportType: spec.report_type, overrides },
   );
 
   const totalFields = sections.reduce((acc, s) => acc + s.fields.length, 0);
@@ -193,7 +194,9 @@ export default async function ReviewPage({ params }: PageProps) {
               fontFamily: 'var(--font-mono)',
             }}
           >
-            {totalFields} campo{totalFields !== 1 ? 's' : ''} · valor efetivo ={' '}
+            {totalFields} campo{totalFields !== 1 ? 's' : ''}
+            {spec.report_type === 'bqs' && ` · Mapeamento BQS v${spec.version}`}
+            {' · valor efetivo = '}
             <span style={{ color: 'var(--navy)', fontWeight: 600 }}>
               override ?? extraído
             </span>
