@@ -294,9 +294,17 @@ describe('MSC — fidelity to the revised Word template', () => {
       template.file('word/document.xml')!.asText(),
     );
     expect(sourceSections.length).toBeGreaterThan(0);
-    expect(
-      sectionProperties(output.file('word/document.xml')!.asText()),
-    ).toEqual(sourceSections);
+    // 022: Capa/Contents ganham uma seção própria sem número de página. A
+    // geometria do modelo vale para as duas partes e as demais seções não mudam.
+    const outputSections = sectionProperties(
+      output.file('word/document.xml')!.asText(),
+    );
+    expect(outputSections).toHaveLength(sourceSections.length + 1);
+    expect(outputSections.slice(2)).toEqual(sourceSections.slice(1));
+    const geometry = (section: string) =>
+      section.match(/<w:(?:pgSz|pgMar|cols|docGrid)\b[^>]*\/>/g);
+    for (const section of outputSections.slice(0, 2))
+      expect(geometry(section)).toEqual(geometry(sourceSections[0]!));
   });
 
   it('preserves each source TOC paragraph layout while updating the destination page', async () => {

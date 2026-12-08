@@ -123,6 +123,7 @@ describe('Golden DOCX — planilhas reais e builders atuais', () => {
       ).toHaveLength(6);
       expect(documentXml).toContain('<w:pgSz');
       const sections = documentXml.match(/<w:sectPr[\s\S]*?<\/w:sectPr>/g) ?? [];
+      // Capa/Contents numa seção sem número; o corpo segue a contagem física.
       expect(sections).toHaveLength(2);
       for (const section of sections) {
         for (const property of ['pgSz', 'pgMar', 'cols', 'docGrid']) {
@@ -130,7 +131,8 @@ describe('Golden DOCX — planilhas reais e builders atuais', () => {
           expect(section.match(pattern)?.[0]).toBe(sourceDocumentXml.match(pattern)?.[0]);
         }
       }
-      expect(sections[1]).toContain('<w:pgNumType w:start="1"/>');
+      expect(sections[0]).toContain('<w:titlePg/>');
+      expect(documentXml).not.toContain('<w:pgNumType');
       expect(documentXml.match(/<w:tbl>/g) ?? []).toHaveLength(6);
       expect(documentXml).not.toMatch(
         /<w:highlight\b|EE0000|00B050|E36C0A|F79646|00B0F0|FFC000/,

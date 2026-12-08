@@ -1,11 +1,26 @@
 import PizZip from 'pizzip';
 
-const PARAGRAPH = /<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*<\/w:p>/g;
+const SECTION = /<w:sectPr\b[^>]*>[\s\S]*?<\/w:sectPr>/g;
+const FOOTER_REFERENCE = /<w:footerReference\b[^>]*\/>/g;
+const PAGE_NUMBER_TYPE = /<w:pgNumType\b([^>]*?)\s*(?:\/>|>\s*<\/w:pgNumType>)/g;
+/** A single top-level paragraph: no nested (text box) paragraphs inside. */
+const ONE_PARAGRAPH = /^<w:p\b[^>]*>(?:(?!<\/?w:p\b)[\s\S])*<\/w:p>$/;
+const PAGE_BREAK = /<w:br\b[^>]*w:type="page"[^>]*\/>|<w:lastRenderedPageBreak\/>/g;
+/** Minimal paragraph that carries the section break on the Contents page. */
+const BOUNDARY_PROPERTIES =
+  '<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr>';
+
+const attribute = (xml: string, name: string): string | undefined =>
+  new RegExp(`\\b${name}="([^"]*)"`).exec(xml)?.[1];
 const textOf = (xml: string) =>
   [...xml.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g)]
     .map((match) => match[1])
     .join('')
     .trim();
+/** Simple (`w:fldSimple`) or complex (`w:instrText`) PAGE field; not PAGEREF/NUMPAGES. */
+const hasPageField = (xml: string): boolean =>
+  /\bw:instr="\s*PAGE(?:\s|&quot;|")/.test(xml) ||
+  /<w:instrText\b[^>]*>\s*PAGE(?:\s|<)/.test(xml);
 
 function withoutPageNumber(xml: string): string {
   return xml
@@ -19,47 +34,90 @@ function withoutPageNumber(xml: string): string {
     );
 }
 
+const paragraphStart = (xml: string, before: number): number =>
+  Math.max(xml.lastIndexOf('<w:p>', before), xml.lastIndexOf('<w:p ', before));
+
+/** Empty template padding: no text, fields, bookmarks, drawings or sections. */
+const isSpacer = (paragraph: string): boolean => {
+  const content = paragraph.replace(PAGE_BREAK, '');
+  return (
+    ONE_PARAGRAPH.test(content) &&
+    textOf(content) === '' &&
+    !/<w:(?:br|drawing|pict|object|bookmarkStart|bookmarkEnd|sectPr|fldSimple|fldChar|instrText|hyperlink|ins|del)\b/.test(
+      content,
+    )
+  );
+};
+
+/** Remove only the PAGE restart; keep number format and other attributes. */
+const withoutRestart = (section: string): string =>
+  section.replace(PAGE_NUMBER_TYPE, (_element, attributes: string) => {
+    const kept = attributes.replace(/\s+w:start="[^"]*"/, '');
+    return kept.trim() ? `<w:pgNumType${kept}/>` : '';
+  });
+
 /**
- * Split the one-section Draft Survey at Background. Cover/Contents have no
- * numbered footer; the body starts on the next page with PAGE = 1. Preserve the
- * edited body and every unrelated ZIP part. Existing custom sections are kept.
+ * Count pages from the cover, but show the number only after Contents, in
+ * every report type (Draft Survey, MSC, BQS):
+ *
+ * - Cover and Contents form a front section whose footers keep contacts and
+ *   links but have no PAGE field; the cover keeps its first-page layout.
+ * - The first numbered heading (target of the first Contents entry, `s1` or
+ *   `<type>_s1`) starts the next section on a new page without restarting
+ *   PAGE, so it shows its physical page number (3 after Cover and Contents).
+ * - Empty template padding between Contents and that heading collapses into one
+ *   minimal paragraph carrying the section break, avoiding blank pages.
+ *
+ * Already split documents (including the former Draft Survey layout that
+ * restarted PAGE at 1) only lose the restart and any PAGE field left in front
+ * footers. Body text, images and unrelated parts are preserved, and a compliant
+ * document is returned unchanged (byte-for-byte no-op).
  */
-export function restartDraftSurveyPageNumbers(docx: Buffer): Buffer {
+export function numberPagesAfterContents(docx: Buffer): Buffer {
   const zip = new PizZip(docx);
   const original = zip.file('word/document.xml')?.asText();
   if (!original) throw new Error('Documento sem word/document.xml.');
-  const paragraphs = [...original.matchAll(PARAGRAPH)];
-  const start = paragraphs.findIndex((p) =>
-    /<w:bookmarkStart\b[^>]*w:name="s1"/.test(p[0]),
+  const entry = /<w:hyperlink\b[^>]*\bw:anchor="((?:[A-Za-z]+_)?s1)"/.exec(
+    original,
   );
-  if (start < 0) return docx;
-  const front = paragraphs.slice(0, start);
-  if (
-    !front.some((p) => textOf(p[0]) === 'Draft Survey') ||
-    !front.some((p) => textOf(p[0]) === 'Contents')
-  )
-    return docx;
-  const sections = [
-    ...original.matchAll(/<w:sectPr\b[^>]*>[\s\S]*?<\/w:sectPr>/g),
-  ];
-  if (sections.length !== 1 || sections[0]!.index! < paragraphs[start]!.index!)
-    return docx;
-  const section = sections[0]![0];
+  if (!entry) return docx;
+  const target = new RegExp(
+    `<w:bookmarkStart\\b[^>]*\\bw:name="${entry[1]}"`,
+    'g',
+  );
+  target.lastIndex = entry.index;
+  const mark = target.exec(original);
+  if (!mark) return docx;
+  const headingStart = paragraphStart(original, mark.index);
+  if (headingStart < entry.index) return docx;
+  const headingEnd = original.indexOf('</w:p>', mark.index) + '</w:p>'.length;
+  const lastEntry = original.lastIndexOf('w:anchor="', headingStart);
+  const sections = [...original.matchAll(SECTION)];
+  const container = sections.find((section) => section.index! > headingStart);
+  if (!container || container.index! < headingEnd) return docx;
+
   let rels = zip.file('word/_rels/document.xml.rels')?.asText();
   let types = zip.file('[Content_Types].xml')?.asText();
   if (!rels || !types)
     throw new Error('Documento sem relacionamentos de rodapé.');
-  const cloneFooter = (reference: string): string => {
-    const originalId = /r:id="([^"]+)"/.exec(reference)?.[1];
+  const footerPath = (reference: string): string | undefined => {
+    const id = attribute(reference, 'r:id');
     const rel = (rels!.match(/<Relationship\b[^>]*\/>/g) ?? []).find(
-      (r) => /\bId="([^"]+)"/.exec(r)?.[1] === originalId,
+      (r) => attribute(r, 'Id') === id,
     );
-    const target = /\bTarget="([^"]+)"/.exec(rel ?? '')?.[1];
-    const sourcePath = target?.startsWith('/')
-      ? target.slice(1)
-      : `word/${target}`;
-    const source = zip.file(sourcePath)?.asText();
-    if (!source)
+    const href = rel && attribute(rel, 'Target');
+    if (!href) return undefined;
+    return href.startsWith('/') ? href.slice(1) : `word/${href}`;
+  };
+  const numbered = (reference: string): boolean => {
+    const path = footerPath(reference);
+    const footer = path && zip.file(path)?.asText();
+    return !!footer && hasPageField(footer);
+  };
+  const cloneFooter = (reference: string): string => {
+    const sourcePath = footerPath(reference);
+    const source = sourcePath && zip.file(sourcePath)?.asText();
+    if (!sourcePath || !source)
       throw new Error('Rodapé original indisponível para ajustar a numeração.');
     const directory = sourcePath.slice(0, sourcePath.lastIndexOf('/') + 1);
     const filename = sourcePath.slice(directory.length);
@@ -83,54 +141,58 @@ export function restartDraftSurveyPageNumbers(docx: Buffer): Buffer {
       '</Types>',
       `<Override PartName="/${directory}${footer}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>`,
     );
-    return reference.replace(`r:id="${originalId}"`, `r:id="${id}"`);
+    return reference.replace(/\br:id="[^"]*"/, `r:id="${id}"`);
   };
-  const frontSection = section
-    .replace(/<w:footerReference\b[^>]*\/>/g, cloneFooter)
-    .replace(/<w:pgNumType\b[^>]*\/>/g, '');
-  let bodySection = section
-    .replace(/<w:(?:titlePg|pgNumType|type)\b[^>]*\/>/g, '')
-    .replace(
-      /<w:(?:headerReference|footerReference)\b[^>]*w:type="first"[^>]*\/>/g,
-      '',
+  /** Front matter never shows PAGE, in either its first or default footer. */
+  const unnumbered = (section: string): string =>
+    section.replace(FOOTER_REFERENCE, (reference) =>
+      numbered(reference) ? cloneFooter(reference) : reference,
     );
-  bodySection = bodySection
-    .replace(/(<w:pgSz\b)/, '<w:type w:val="nextPage"/>$1')
-    .replace(
-      /(<w:(?:cols|formProt|vAlign|noEndnote|textDirection|bidi|rtlGutter|docGrid|printerSettings|sectPrChange)\b|<\/w:sectPr>)/,
-      '<w:pgNumType w:start="1"/>$1',
-    );
-  const heading = paragraphs[start]!;
-  let prefix = original.slice(0, heading.index);
-  const preceding = paragraphs[start - 1];
-  const boundaryParagraph = preceding?.[0]
-    .replace(/<w:br\b[^>]*w:type="page"[^>]*\/>/g, '')
-    .replace(/<w:pageBreakBefore\b[^>]*\/>/g, '')
-    .replace(/<w:pPr\s*\/>/, '<w:pPr></w:pPr>');
-  if (
-    preceding &&
-    boundaryParagraph &&
-    textOf(boundaryParagraph) === '' &&
-    !/<w:(?:drawing|br|bookmarkStart|sectPr)\b/.test(boundaryParagraph) &&
-    prefix.slice(preceding.index! + preceding[0].length).trim() === ''
-  ) {
-    const boundary = boundaryParagraph.includes('</w:pPr>')
-      ? boundaryParagraph.replace('</w:pPr>', `${frontSection}</w:pPr>`)
-      : boundaryParagraph.replace(
-          /(<w:p\b[^>]*>)/,
-          `$1<w:pPr>${frontSection}</w:pPr>`,
-        );
-    prefix = prefix.slice(0, preceding.index) + boundary;
-  } else {
-    prefix += `<w:p><w:pPr>${frontSection}</w:pPr></w:p>`;
-  }
-  const body = original
-    .slice(heading.index! + heading[0].length)
-    .replace(section, bodySection);
-  zip.file(
-    'word/document.xml',
-    prefix + heading[0].replace(/<w:pageBreakBefore\b[^>]*\/>/g, '') + body,
+
+  let xml: string;
+  const boundary = sections.find(
+    (section) => section.index! > lastEntry && section.index! < headingStart,
   );
+  if (boundary) {
+    // Already split: drop restarts after Contents and PAGE left in front matter.
+    xml = original.replace(SECTION, (section, offset: number) =>
+      offset < headingStart ? unnumbered(section) : withoutRestart(section),
+    );
+  } else {
+    const section = container[0];
+    if (!/<w:footerReference\b[^>]*w:type="default"/.test(section))
+      return docx;
+    const front = unnumbered(section).replace(PAGE_NUMBER_TYPE, '');
+    const body = withoutRestart(section)
+      .replace(/<w:(?:titlePg|type)\b[^>]*\/>/g, '')
+      .replace(
+        /<w:(?:headerReference|footerReference)\b[^>]*w:type="first"[^>]*\/>/g,
+        '',
+      )
+      .replace(/(<w:pgSz\b|<\/w:sectPr>)/, '<w:type w:val="nextPage"/>$1');
+    // Collapse the empty padding run right before the heading.
+    let padding = headingStart;
+    while (padding > lastEntry) {
+      const start = paragraphStart(original, padding - 1);
+      if (start <= lastEntry || !isSpacer(original.slice(start, padding).trim()))
+        break;
+      padding = start;
+    }
+    const heading = original
+      .slice(headingStart, headingEnd)
+      .replace(/<w:pageBreakBefore\b[^>]*\/>/g, '');
+    const rest = original.slice(headingEnd);
+    const containerOffset = container.index! - headingEnd;
+    xml =
+      original.slice(0, padding) +
+      `<w:p><w:pPr>${BOUNDARY_PROPERTIES}${front}</w:pPr></w:p>` +
+      heading +
+      rest.slice(0, containerOffset) +
+      body +
+      rest.slice(containerOffset + section.length);
+  }
+  if (xml === original) return docx;
+  zip.file('word/document.xml', xml);
   zip.file('word/_rels/document.xml.rels', rels);
   zip.file('[Content_Types].xml', types);
   return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' });

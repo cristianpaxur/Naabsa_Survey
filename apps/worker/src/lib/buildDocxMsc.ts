@@ -5,6 +5,7 @@ import { posix } from 'node:path';
 import Docxtemplater from 'docxtemplater';
 import PizZip from 'pizzip';
 import { enableDynamicToc } from '@naabsa/core/docx-toc';
+import { numberPagesAfterContents } from '@naabsa/core/docx-page-numbering';
 import sharp from 'sharp';
 import {
   formatNumberWithDecimals,
@@ -994,7 +995,12 @@ export async function buildReportDocxMsc(input: DocxInputMsc): Promise<Buffer> {
   fillTimeLog(doc, input);
   normalizeTimeLogPadding(doc);
   zip.file('word/document.xml', xmlTools.xml2str(doc));
-  return enableDynamicToc(zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }));
+  // Cover/Contents are counted but unnumbered; section 1 shows page 3.
+  return enableDynamicToc(
+    numberPagesAfterContents(
+      zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }),
+    ),
+  );
 }
 
 function normalizeTimeLogPadding(doc: XmlDocument): boolean {

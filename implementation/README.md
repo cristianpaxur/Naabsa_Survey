@@ -31,6 +31,7 @@
 | [019](./019-bqs/spec.md) | BQS: planilha e modelo Word | segunda revisão de 01/12/2026 | 🟠 BQS v4 em homologação | 22/23. V3 ativa em produção, v4 preparada; avisos da IA verificados por código (T-023) |
 | [020](./020-dynamic-toc/spec.md) | Índice com páginas atualizáveis | correção do feedback do cliente | 🟠 Código validado localmente | 4/5; homologação online pendente |
 | [021](./021-editor-page-numbering/spec.md) | Salvamento do Collabora e numeração após Contents | feedback do cliente | 🟠 Código e PDF validados localmente | 5/6; publicação e homologação online pendentes |
+| [022](./022-page-numbering-from-cover/spec.md) | Numeração contada desde a capa, exibida só após o sumário (Draft, MSC, BQS) | feedback do cliente | 🟠 Código e PDF validados localmente | 5/6; publicação e homologação online pendentes |
 
 ---
 

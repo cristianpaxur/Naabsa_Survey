@@ -11,7 +11,10 @@ O usuário confirmou que a terceira página física deve mostrar **1**.
   validação de origem/janela, recibo WOPI e bloqueio de respostas tardias.
 - Falha de comunicação inicial permite tentar conexão no mesmo iframe. Reabertura
   continua explícita para sessão somente leitura ou salvamento ambíguo.
-- Capa e Contents sem número; Background começa em nova página com número 1.
+- ~~Capa e Contents sem número; Background começa em nova página com número 1.~~
+  Substituído pela [022](../022-page-numbering-from-cover/spec.md) em 08/12/2026:
+  contar desde a capa (Capa e Contents sem número) e o corpo mostra a página
+  física, sem reiniciar.
   Preservar geometria, textos, imagens, contatos e links dos rodapés.
 - Aplicar aos novos Draft Surveys e adaptar o Word já editado ao abrir uma sessão
   sem lock, usando a publicação imutável e CAS existentes. Não reconstruir texto.

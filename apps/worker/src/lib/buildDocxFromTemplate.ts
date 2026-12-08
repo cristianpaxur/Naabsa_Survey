@@ -11,7 +11,7 @@ import Docxtemplater from 'docxtemplater';
 import ImageModule from 'docxtemplater-image-module-free';
 import PizZip from 'pizzip';
 import { enableDynamicToc } from '@naabsa/core/docx-toc';
-import { restartDraftSurveyPageNumbers } from '@naabsa/core/docx-page-numbering';
+import { numberPagesAfterContents } from '@naabsa/core/docx-page-numbering';
 import sharp from 'sharp';
 import {
   formatDraftSurveyDate,
@@ -869,7 +869,8 @@ export async function buildReportDocxFromTemplate(
   document.render(makeTemplateData(input));
   const renderedZip = document.getZip();
   arrangePhasePhotosInTwoColumns(renderedZip, photoCounts);
-  return enableDynamicToc(restartDraftSurveyPageNumbers(renderedZip.generate({
+  // Cover/Contents are counted but unnumbered; Background shows page 3.
+  return enableDynamicToc(numberPagesAfterContents(renderedZip.generate({
     type: 'nodebuffer',
     compression: 'DEFLATE',
     mimeType:
