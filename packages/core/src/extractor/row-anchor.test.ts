@@ -79,6 +79,31 @@ describe('extração por rótulo de linha', () => {
     },
   );
 
+  it.each([
+    'temperature (°C)',
+    'TEMPERATURE (°C)',
+    '  Temperature   (°C) ',
+    'Temperature (°C)',
+  ])('localiza o rótulo sem depender de maiúsculas ou espaços: %j', (label) => {
+    const spec = anchoredSpec();
+    const wb = workbook();
+    const ws = wb.getWorksheet('Sludge')!;
+    ws.getCell('H31').value = label;
+    ws.getCell('K31').value = 97;
+    const result = runExtraction(wb, spec);
+    expect(result.data.purifier_temp).toBe(97);
+    expect(result.issues).toEqual([]);
+  });
+
+  it('variações de maiúsculas na mesma aba contam como rótulo duplicado', () => {
+    const spec = anchoredSpec();
+    const wb = workbook();
+    const ws = wb.getWorksheet('Sludge')!;
+    ws.getCell('H31').value = 'Temperature (°C)';
+    ws.getCell('H32').value = 'temperature (°c)';
+    expect(runExtraction(wb, spec).data.purifier_temp).toBeNull();
+  });
+
   it('preserva zero na linha identificada', () => {
     const spec = anchoredSpec();
     const wb = workbook();

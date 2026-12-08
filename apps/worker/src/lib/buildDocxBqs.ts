@@ -14,6 +14,7 @@ import {
 export { BQS_PHOTO_SLOTS, type BqsPhotoSlot } from './bqsPhotoRegions';
 import {
   coerceField,
+  normalizeRowLabel,
   normalizeWorksheetCell,
   validate,
   type ReportSpec,
@@ -107,18 +108,26 @@ export function readBqsTimeLog(
     'Final soundings / Ullage - Vessel': 'vessel_close',
     'Surveyor disembarked': 'departure',
   };
+  // Mesma regra do extrator: o rótulo não depende de maiúsculas ou espaços.
+  const prefixes = new Map(
+    Object.entries(mapped).map(([label, prefix]) => [
+      normalizeRowLabel(label),
+      prefix,
+    ]),
+  );
   const rows: BqsTimeLogRow[] = [];
   let reading = false;
   for (let r = 1; r <= Math.min(ws.rowCount, 200); r++) {
     const event = string(normalizeWorksheetCell(ws.getCell(r, 1))).trim();
-    if (event === 'Operation') {
+    if (normalizeRowLabel(event) === 'operation') {
       reading = true;
       continue;
     }
     if (/^Stoppages\s*\/\s*Delays\s*:?$/i.test(event)) break;
     if (!reading || event === DASH) continue;
+    const prefix = prefixes.get(normalizeRowLabel(event));
     const read = (col: number, kind: 'date' | 'time', suffix: string) => {
-      const key = mapped[event] && `${mapped[event]}_${suffix}`;
+      const key = prefix && `${prefix}_${suffix}`;
       if (key && Object.hasOwn(data, key)) return data[key] ?? null;
       const result = coerceField(
         normalizeWorksheetCell(ws.getCell(r, col)),

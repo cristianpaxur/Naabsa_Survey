@@ -355,6 +355,15 @@ export function recoverReportSourceData(
   return data;
 }
 
+/**
+ * Rótulo de linha comparável: ignora maiúsculas/minúsculas e espaços extras
+ * (inclusive NBSP). "Meeting between Chief Engineer and surveyor" e
+ * "Meeting  between Chief Engineer and Surveyor" localizam a mesma linha.
+ */
+export function normalizeRowLabel(label: string): string {
+  return label.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
 function resolveSourceCell(
   ws: ExcelJS.Worksheet,
   field: FieldDef,
@@ -379,11 +388,12 @@ function resolveSourceCell(
   }
   const rows: number[] = [];
   const labels = new Set(
-    [anchor.expect, ...(anchor.aliases ?? [])].map((label) => label.trim()),
+    [anchor.expect, ...(anchor.aliases ?? [])].map(normalizeRowLabel),
   );
   for (let row = Number(bounds[2]); row <= Number(bounds[3]); row++) {
     const label = normalizeCell(ws.getCell(`${bounds[1]}${row}`).value);
-    if (typeof label === 'string' && labels.has(label.trim())) rows.push(row);
+    if (typeof label === 'string' && labels.has(normalizeRowLabel(label)))
+      rows.push(row);
   }
   if (rows.length !== 1) {
     return {
