@@ -2,21 +2,29 @@
  * Job `ai_review` — implementação 010/T-007 (RF-36), atrás da flag `AI_ENABLED`.
  *
  * Pós-extração: envia os DADOS EXTRAÍDOS + metadados do spec (rótulo/tipo/limites)
- * — nunca a planilha bruta (RF-38) — e transforma o retorno em issues de nível
- * `warning` origem `ai`, mescladas em `extraction_issues` (a revisão 006 já as
- * renderiza). Off ou falha/timeout → no-op (fluxo idêntico; RNF-06). Idempotente.
+ * — nunca a planilha bruta (RF-38). A IA não escreve avisos: ela só pode
+ * afirmar que um valor numérico está fora da faixa plausível `[min, max]`.
+ * O código confere essa afirmação com o valor real (`violatesAiRange`) e
+ * escreve a mensagem; qualquer outra resposta é descartada. Datas, cronologia,
+ * IMO e campos vazios são checados de forma determinística na validação.
+ * Off ou falha/timeout → no-op (fluxo idêntico; RNF-06). Idempotente.
  */
 import { getServiceClient } from '../lib/supabase';
 import { randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import {
+  AI_RANGE_FACTOR,
   collectFields,
   formatNumberWithDecimals,
   isAiReviewField,
   needsReportSourceRecovery,
+  parseAiRangeClaim,
   recoverReportSourceData,
   resolveDisplayDecimals,
   resolveReportData,
+  violatesAiRange,
+  type AiRangeClaim,
+  type FieldDef,
   type ReportSpec,
   type FieldValue,
   type Issue,
@@ -40,11 +48,6 @@ export interface AiReviewDelivery {
   attempt: number;
 }
 
-interface AiWarning {
-  field: string;
-  message: string;
-}
-
 /** Falha de infraestrutura deve voltar à fila; o estado running pode ser retomado. */
 class RetryableAiReviewError extends Error {}
 
@@ -57,7 +60,7 @@ export function buildReviewPrompt(
 ): { system: string; userText: string } {
   const fields = collectFields(spec, variant, data)
     .filter(
-      ([name, def]) => def.ai_review !== false && isAiReviewField(name, data, spec.report_type),
+      ([name, def]) => def.ai_review !== false && isAiReviewField(name, data),
     )
     .map(([name, def]) => {
       const value = data[name] ?? null;
@@ -67,9 +70,7 @@ export function buildReviewPrompt(
         field: name,
         label: def.label,
         type: def.type,
-        ...(spec.report_type === 'bqs'
-          ? { section: def.section, required: def.required === true }
-          : {}),
+        ...(def.section ? { section: def.section } : {}),
         ...(def.unit ? { unit: def.unit } : {}),
         ...(def.type === 'number'
           ? {
@@ -85,50 +86,86 @@ export function buildReviewPrompt(
         value,
       };
     });
-  const context = spec.report_type === 'bqs'
-    ? 'Você é um revisor de dados de BQS (vistoria de quantidade de combustível). ' +
-      'Embarque, chegada da barcaça e desembarque são eventos pontuais com um único horário. ' +
-      'Quando disponíveis, bunkering_completed_date e bunkering_completed_start registram o término do abastecimento, inclusive em outra data. ' +
-      'Na seção Cronologia, sinalize campos vazios somente quando required=true. '
-    : 'Você é um revisor de dados de Draft Survey (vistoria marítima de calado). ' +
-      'Nos campos net_tonnage, gross_tonnage e summer_dwt com valor positivo menor que 1000, ' +
-      'a planilha de Draft Survey usa a convenção de milhares de toneladas (por exemplo, 81.000 representa cerca de 81 mil toneladas). ' +
-      'Aplique essa convenção antes de comparar tonelagem com as dimensões do navio e não sinalize truncamento apenas por essa escala. ';
+  const context =
+    spec.report_type === 'bqs'
+      ? 'Você revisa dados de BQS (vistoria de quantidade de combustível entregue por barcaça). '
+      : spec.report_type === 'draft_survey'
+        ? 'Você revisa dados de Draft Survey (vistoria marítima de calado). '
+        : 'Você revisa dados de um relatório de vistoria marítima. ';
   const system =
     context +
-    'Receberá campos extraídos de uma planilha (rótulo, tipo, unidade, limites, precisão de exibição e valor). ' +
-    'Zeros decimais à direita são metadados de exibição: o JSON numérico 81 e o display_value 81.000 representam o mesmo valor informado. ' +
-    'Sinalize APENAS valores claramente suspeitos: fora dos limites, formato implausível ou ' +
-    'contradições óbvias entre campos relacionados. Não invente campos. Seja conservador — ' +
-    'poucos avisos, alta precisão. Nunca bloqueie; apenas sugira.';
+    'Receberá campos extraídos de uma planilha (rótulo, seção, tipo, unidade, limites, precisão de exibição e valor). ' +
+    'Sua ÚNICA tarefa: apontar campos do tipo number cujo valor pareça errado por ORDEM DE GRANDEZA — ' +
+    'vírgula ou casa decimal deslocada, dígito a mais ou a menos, unidade trocada. ' +
+    'Para cada um, informe a faixa plausível [min, max] desse campo nesta operação, com 0 < min < max. ' +
+    `O sistema só mostra o aviso se o valor estiver mais de ${AI_RANGE_FACTOR}× fora da faixa, e escreve a mensagem sozinho. ` +
+    'Não avalie datas, horários, textos, campos vazios, obrigatoriedade, limites do spec, arredondamento, ' +
+    'precisão decimal nem diferenças entre campos: isso é verificado pelo sistema. ' +
+    'Zeros decimais à direita são metadados de exibição (81 e 81.000 são o mesmo valor). ' +
+    'Na dúvida, não aponte. Não invente campos.';
   const userText =
-    `Campos:\n${JSON.stringify(fields)}\n\n` +
-    'Responda SOMENTE um array JSON de objetos {"field":"<nome exato do campo>","message":"<aviso curto em pt-BR>","related_fields":["<todos os campos usados para chegar ao aviso, incluindo field>"]}. ' +
-    'Array vazio [] se nada suspeito.';
+    `Campos:
+${JSON.stringify(fields)}
+
+` +
+    'Responda SOMENTE um array JSON de objetos {"field":"<nome exato de um campo number>","min":<número>,"max":<número>}. ' +
+    'Array vazio [] se nenhum valor estiver fora da ordem de grandeza.';
   return { system, userText };
 }
 
-/** Converte a resposta da IA em Issues (origem ai); descarta campos fora do spec (alucinação). */
-export function aiWarningsToIssues(
-  warnings: unknown,
-  validFields: Set<string>,
-  cellOf: (f: string) => string | null,
+function formatPtBr(value: number, decimals?: number): string {
+  return new Intl.NumberFormat('pt-BR', {
+    minimumFractionDigits: decimals ?? 0,
+    maximumFractionDigits: decimals ?? 6,
+  }).format(value);
+}
+
+/** Mensagem escrita pelo código com os valores verificados (nunca pelo modelo). */
+export function rangeMessage(
+  def: FieldDef,
+  value: number,
+  claim: AiRangeClaim,
+  decimals?: number,
+): string {
+  const unit = def.unit ? ` ${def.unit}` : '';
+  return (
+    `${def.label}: ${formatPtBr(value, decimals)}${unit} está muito fora da faixa plausível ` +
+    `(${formatPtBr(claim.min)} a ${formatPtBr(claim.max)}${unit}). Confira vírgula, casas decimais e unidade.`
+  );
+}
+
+/**
+ * Converte a resposta da IA em avisos verificados. Só passa a afirmação de
+ * faixa sobre campo numérico enviado cujo valor real está de fato fora dela;
+ * campo inexistente, texto livre e faixa malformada são descartados.
+ */
+export function selectAiClaims(
+  replies: unknown[],
+  fieldDefs: ReadonlyMap<string, FieldDef>,
+  data: Record<string, FieldValue>,
+  displayDecimals: NumberFormatMap = {},
 ): Issue[] {
-  if (!Array.isArray(warnings)) return [];
-  const out: Issue[] = [];
-  for (const w of warnings as AiWarning[]) {
-    if (!w || typeof w.field !== 'string' || typeof w.message !== 'string')
-      continue;
-    if (!validFields.has(w.field)) continue; // alucinação / campo inexistente → descarta
-    out.push({
-      field: w.field,
-      cell: cellOf(w.field),
+  const out = new Map<string, Issue>();
+  for (const reply of replies) {
+    if (!reply || typeof reply !== 'object') continue;
+    const field = (reply as { field?: unknown }).field;
+    if (typeof field !== 'string' || out.has(field)) continue;
+    const def = fieldDefs.get(field);
+    const value = data[field];
+    if (def?.type !== 'number' || typeof value !== 'number') continue;
+    if (!isAiReviewField(field, data)) continue;
+    const claim = parseAiRangeClaim(reply);
+    if (!claim || !violatesAiRange(value, claim)) continue;
+    out.set(field, {
+      field,
+      cell: def.cell ?? null,
       level: 'warning',
-      message: w.message.slice(0, 300),
       origin: 'ai',
+      message: rangeMessage(def, value, claim, displayDecimals[field]),
+      claim,
     });
   }
-  return out;
+  return [...out.values()];
 }
 
 export async function aiReview(
@@ -275,7 +312,7 @@ export async function aiReview(
   try {
     const spec = (specRow as { spec: ReportSpec } | null)?.spec;
     if (!spec) throw new Error('spec_missing');
-    const cells = new Map<string, string | null>();
+    const fieldDefs = new Map<string, FieldDef>();
     let extracted = r.extracted_data;
     if (
       r.spreadsheet_path === `${reportId}/spreadsheet.xlsx` &&
@@ -296,9 +333,9 @@ export async function aiReview(
     const effective: Record<string, FieldValue> = {};
     const numberFormats: NumberFormatMap = {};
     for (const [name, def] of collectFields(spec, r.variant, reportData)) {
-      if (def.ai_review === false || !isAiReviewField(name, reportData, spec.report_type))
+      if (def.ai_review === false || !isAiReviewField(name, reportData))
         continue;
-      cells.set(name, def.cell ?? null);
+      fieldDefs.set(name, def);
       effective[name] = reportData[name] ?? null;
       const decimals = resolveDisplayDecimals(
         name,
@@ -322,7 +359,6 @@ export async function aiReview(
       },
     });
     if (!snapshotted) return;
-    const valid = new Set(cells.keys());
     const { system, userText } = buildReviewPrompt(
       spec,
       r.variant,
@@ -347,28 +383,20 @@ export async function aiReview(
         (w: unknown) =>
           !w ||
           typeof w !== 'object' ||
-          typeof (w as AiWarning).field !== 'string' ||
-          typeof (w as AiWarning).message !== 'string',
+          typeof (w as { field?: unknown }).field !== 'string',
       )
     )
       throw new Error('invalid_response');
-    const aiIssues = aiWarningsToIssues(
+    const aiIssues = selectAiClaims(
       warnings,
-      valid,
-      (f) => cells.get(f) ?? null,
+      fieldDefs,
+      reportData,
+      numberFormats,
     );
-    const dependencies: Record<string, string[]> = {};
-    for (const w of warnings as (AiWarning & { related_fields?: unknown })[]) {
-      if (!valid.has(w.field)) continue;
-      const fields =
-        Array.isArray(w.related_fields) &&
-        w.related_fields.every((f) => typeof f === 'string' && valid.has(f))
-          ? (w.related_fields as string[])
-          : [...valid]; // sem proveniência: invalidação conservadora
-      dependencies[w.field] = [
-        ...new Set([w.field, ...(dependencies[w.field] ?? []), ...fields]),
-      ];
-    }
+    // A verificação depende só do valor do próprio campo.
+    const dependencies: Record<string, string[]> = Object.fromEntries(
+      aiIssues.map((issue) => [issue.field, [issue.field]]),
+    );
     const { data: saved } = await persist({
       extraction_issues: [...nonAiIssues, ...aiIssues],
       ai_review: {

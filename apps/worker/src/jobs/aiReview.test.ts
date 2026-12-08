@@ -1,58 +1,81 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
-import { aiWarningsToIssues, buildReviewPrompt } from './aiReview';
-import type { ReportSpec } from '@naabsa/core';
+import { buildReviewPrompt, selectAiClaims } from './aiReview';
+import type { FieldDef, ReportSpec } from '@naabsa/core';
 
-const cellOf = (f: string) => (f === 'imo' ? 'C17' : null);
-const valid = new Set(['imo', 'flag']);
+const defs = new Map<string, FieldDef>([
+  ['density', { type: 'number', cell: 'C56', label: 'Densidade', section: 'Amostra', unit: 'kg/L' }],
+  ['barge_delivered', { type: 'number', cell: 'L80', label: 'Entregue', section: 'Barcaça' }],
+  ['vessel_imo', { type: 'string', cell: 'C23', label: 'IMO', section: 'Navio' }],
+  ['report_date', { type: 'date', cell: 'C15', label: 'Data de término', section: 'Capa', format: 'DD/MM/YYYY' }],
+  ['arrival_end', { type: 'time', cell: 'F20', label: 'Surveyor onboard — end', section: 'Cronologia' }],
+]);
 
-describe('aiWarningsToIssues (010/T-007)', () => {
-  it('converte warning de campo válido em Issue origem ai (com célula)', () => {
-    const out = aiWarningsToIssues(
-      [{ field: 'imo', message: 'IMO improvável' }],
-      valid,
-      cellOf,
-    );
-    expect(out).toEqual([
+describe('selectAiClaims — a IA só afirma, o código verifica', () => {
+  const data = {
+    density: 9.91,
+    barge_delivered: 405.25,
+    vessel_imo: '9544073',
+    report_date: '2026-11-14',
+    arrival_end: null,
+  };
+
+  it('publica faixa confirmada com mensagem escrita pelo código', () => {
+    expect(
+      selectAiClaims([{ field: 'density', min: 0.8, max: 1.1 }], defs, data, { density: 3 }),
+    ).toEqual([
       {
-        field: 'imo',
-        cell: 'C17',
+        field: 'density',
+        cell: 'C56',
         level: 'warning',
-        message: 'IMO improvável',
         origin: 'ai',
+        message:
+          'Densidade: 9,910 kg/L está muito fora da faixa plausível (0,8 a 1,1 kg/L). Confira vírgula, casas decimais e unidade.',
+        claim: { tipo: 'faixa', min: 0.8, max: 1.1 },
       },
     ]);
   });
 
-  it('descarta campo inexistente (alucinação)', () => {
-    const out = aiWarningsToIssues(
-      [{ field: 'inexistente', message: 'x' }],
-      valid,
-      cellOf,
-    );
-    expect(out).toHaveLength(0);
+  it('descarta faixa que o valor real não viola por ordem de grandeza', () => {
+    // 405,25 está "fora" de 500–1000, mas não 3× fora: não é erro de digitação.
+    expect(selectAiClaims([{ field: 'barge_delivered', min: 500, max: 1000 }], defs, data)).toEqual([]);
   });
 
-  it('ignora entradas malformadas e não-array', () => {
+  it('descarta os avisos de texto livre dos prints de 13/11/2026', () => {
+    const reply = [
+      { field: 'arrival_end', message: 'Horário final de embarque do surveyor ausente, embora haja início informado.' },
+      { field: 'report_date', message: 'Data de término na capa está em 2026, possivelmente ano incorreto/futuro.' },
+      { field: 'barge_delivered', message: 'Quantidade entregue incompatível com o fluxômetro.' },
+      { field: 'vessel_imo', message: 'IMO improvável', min: 1, max: 2 },
+    ];
+    expect(selectAiClaims(reply, defs, data)).toEqual([]);
+  });
+
+  it('descarta campo inexistente, não numérico, faixa malformada e duplicata', () => {
     expect(
-      aiWarningsToIssues(
-        [{ field: 'imo' }, { message: 'só msg' }, null, 42],
-        valid,
-        cellOf,
+      selectAiClaims(
+        [
+          { field: 'inexistente', min: 1, max: 2 },
+          { field: 'report_date', min: 1, max: 2 },
+          { field: 'density', min: 0, max: 1.1 },
+          { field: 'density', min: '0.8', max: 1.1 },
+          null,
+          42,
+        ],
+        defs,
+        data,
       ),
-    ).toHaveLength(0);
-    expect(aiWarningsToIssues(null, valid, cellOf)).toHaveLength(0);
-    expect(aiWarningsToIssues('nope', valid, cellOf)).toHaveLength(0);
-  });
-
-  it('trunca mensagens longas em 300 chars', () => {
-    const long = 'a'.repeat(500);
-    const out = aiWarningsToIssues(
-      [{ field: 'flag', message: long }],
-      valid,
-      cellOf,
-    );
-    expect(out[0]!.message.length).toBe(300);
+    ).toEqual([]);
+    expect(
+      selectAiClaims(
+        [
+          { field: 'density', min: 0.8, max: 1.1 },
+          { field: 'density', min: 0.5, max: 2 },
+        ],
+        defs,
+        data,
+      ),
+    ).toHaveLength(1);
   });
 });
 
@@ -121,25 +144,49 @@ describe('buildReviewPrompt (010/T-007)', () => {
     photo_slots: [],
   } as unknown as ReportSpec;
 
-  it('inclui campos, valores e instrução de array JSON', () => {
+  it('inclui campos, valores e pede só afirmações de faixa', () => {
     const { system, userText } = buildReviewPrompt(
       spec,
       'loading',
-      { imo: '9544073', loa: 999, summer_dwt: 81, net_tonnage: 12 },
+      { imo: '9544073', loa: 999, summer_dwt: 81000, net_tonnage: 12 },
       { summer_dwt: 2, net_tonnage: 1 },
     );
     expect(system).toContain('Draft Survey');
-    expect(system).toContain('milhares de toneladas');
+    expect(system).toMatch(/ÚNICA tarefa/);
+    expect(system).toMatch(/Não avalie datas, horários, textos, campos vazios/);
     expect(userText).toContain('"field":"imo"');
     expect(userText).toContain('"value":"9544073"');
     expect(userText).toContain('"min":50');
     expect(userText).toContain('"display_value":"999"');
-    expect(userText).toContain('"display_value":"81.00"');
+    expect(userText).toContain('"display_value":"81000.00"');
     expect(userText).toContain('"decimals":2');
-    expect(userText).toContain('"display_value":"12.0"');
+    // Tonelagem < 1000 está na convenção de milhares: a IA não julga.
+    expect(userText).not.toContain('"field":"net_tonnage"');
     expect(userText).not.toContain('fin_fig_diff_mt');
     expect(userText).not.toContain('fin_fig_diff_pct');
-    expect(userText).toMatch(/array JSON/i);
+    expect(userText).toContain('{"field":"<nome exato de um campo number>","min":<número>,"max":<número>}');
+  });
+
+  it('omite campos não informados', () => {
+    const { userText } = buildReviewPrompt(
+      spec,
+      'loading',
+      { imo: '9544073', loa: null, summer_dwt: '-' as unknown as number },
+      {},
+    );
+    expect(userText).toContain('"field":"imo"');
+    expect(userText).not.toContain('"field":"loa"');
+    expect(userText).not.toContain('"field":"summer_dwt"');
+  });
+
+  it('não usa o contexto de Draft Survey em outros tipos', () => {
+    const { system } = buildReviewPrompt(
+      { ...spec, report_type: 'msc' } as ReportSpec,
+      'loading',
+      { imo: '9544073' },
+      {},
+    );
+    expect(system).not.toContain('Draft Survey');
   });
 
   it.each([

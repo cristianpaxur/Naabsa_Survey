@@ -88,7 +88,7 @@ beforeEach(() => {
     variant: null,
     status: 'in_review',
     data_revision: 2,
-    extracted_data: { imo: '111' },
+    extracted_data: { imo: '111', loa: 2000 },
     extracted_number_formats: {},
     operator_overrides: { imo: '222' },
     operator_number_formats: {},
@@ -101,6 +101,7 @@ beforeEach(() => {
       common: {
         fields: {
           imo: { type: 'string', label: 'IMO', cell: 'C17', section: 'Navio' },
+          loa: { type: 'number', label: 'LOA', cell: 'C20', section: 'Navio', unit: 'm' },
         },
       },
       by_variant: {},
@@ -198,16 +199,16 @@ describe('job real aiReview com transporte/banco simulados', () => {
     await aiReview(payload, { fetchFn, audit: async () => {} });
 
     expect(prompt).toContain(
-      '"field":"operator_value","label":"Operator","type":"number","decimals":4,"display_value":"81.0000","value":81',
+      '"field":"operator_value","label":"Operator","type":"number","section":"Values","decimals":4,"display_value":"81.0000","value":81',
     );
     expect(prompt).toContain(
-      '"field":"excel_value","label":"Excel","type":"number","decimals":1,"display_value":"12.0","value":12',
+      '"field":"excel_value","label":"Excel","type":"number","section":"Values","decimals":1,"display_value":"12.0","value":12',
     );
     expect(prompt).toContain(
-      '"field":"spec_value","label":"Spec","type":"number","decimals":2,"display_value":"3.14","value":3.14',
+      '"field":"spec_value","label":"Spec","type":"number","section":"Values","decimals":2,"display_value":"3.14","value":3.14',
     );
     expect(prompt).toContain(
-      '"field":"default_value","label":"Default","type":"number","display_value":"7","value":7',
+      '"field":"default_value","label":"Default","type":"number","section":"Values","display_value":"7","value":7',
     );
     const expectedFormats = {
       operator_value: 4,
@@ -249,7 +250,7 @@ describe('job real aiReview com transporte/banco simulados', () => {
     let issuesDuringCall: Record<string, any>[] = [];
     await aiReview(payload, {
       fetchFn: transport(
-        '[{"field":"imo","message":"IMO suspeito","related_fields":["imo"]}]',
+        '[{"field":"loa","min":50,"max":400},{"field":"imo","message":"IMO suspeito"}]',
         () => {
           issuesDuringCall = structuredClone(memory.row.extraction_issues);
         },
@@ -260,17 +261,20 @@ describe('job real aiReview com transporte/banco simulados', () => {
     expect(memory.row.ai_review).toMatchObject({
       status: 'done',
       revision: 2,
-      data: { imo: '222' },
-      dependencies: { imo: ['imo'] },
+      data: { imo: '222', loa: 2000 },
+      dependencies: { loa: ['loa'] },
     });
+    // Texto livre ("IMO suspeito") é descartado; só a faixa verificada fica.
     expect(memory.row.extraction_issues).toEqual([
       extractionIssue,
       {
-        field: 'imo',
-        cell: 'C17',
+        field: 'loa',
+        cell: 'C20',
         level: 'warning',
-        message: 'IMO suspeito',
         origin: 'ai',
+        message:
+          'LOA: 2.000 m está muito fora da faixa plausível (50 a 400 m). Confira vírgula, casas decimais e unidade.',
+        claim: { tipo: 'faixa', min: 50, max: 400 },
       },
     ]);
   });
@@ -336,7 +340,7 @@ describe('job real aiReview com transporte/banco simulados', () => {
   });
   it('não sobrescreve dados quando operador muda campo durante a chamada', async () => {
     await aiReview(payload, {
-      fetchFn: transport('[{"field":"imo","message":"atrasado"}]', () => {
+      fetchFn: transport('[{"field":"loa","min":50,"max":400}]', () => {
         memory.row.data_revision = 3;
         memory.row.operator_overrides = { imo: '333' };
         memory.row.ai_review = { status: 'stale' };
@@ -416,7 +420,7 @@ describe('job real aiReview com transporte/banco simulados', () => {
     await aiReview(
       payload,
       {
-        fetchFn: transport('[{"field":"imo","message":"nova tentativa"}]'),
+        fetchFn: transport('[{"field":"loa","min":50,"max":400}]'),
         audit: async () => {},
       },
       { jobId: 'job-1', attempt: 1 },
@@ -428,7 +432,7 @@ describe('job real aiReview com transporte/banco simulados', () => {
         choices: [
           {
             message: {
-              content: '[{"field":"imo","message":"antiga tentativa"}]',
+              content: '[{"field":"loa","min":60,"max":500}]',
             },
           },
         ],
@@ -436,7 +440,7 @@ describe('job real aiReview com transporte/banco simulados', () => {
     } as Response);
     await old;
     expect(memory.row.extraction_issues).toMatchObject([
-      { message: 'nova tentativa' },
+      { field: 'loa', claim: { min: 50, max: 400 } },
     ]);
     expect(
       memory.writes.filter((p) => p.ai_review?.status === 'done'),
@@ -497,35 +501,50 @@ describe('job real aiReview com transporte/banco simulados', () => {
     expect(memory.auditCount).toBe(1);
   });
 
-  it('persiste avisos úteis da cronologia BQS mesmo se a IA sinalizar campos vazios de eventos pontuais', async () => {
-    const fields = Object.fromEntries(
+  it('BQS: descarta qualquer julgamento de cronologia e mantém só faixa numérica verificada', async () => {
+    const fields: Record<string, any> = Object.fromEntries(
       ['arrival_end', 'departure_end', 'bunkering_end', 'bunkering_completed_date', 'bunkering_completed_start', 'meeting_end']
         .map((field) => [field, { type: 'time', label: field, cell: 'E20', section: 'Cronologia' }]),
     );
     fields.bunkering_completed_date!.type = 'date';
+    fields.barge_delivered = { type: 'number', label: 'Entregue', cell: 'L80', section: 'Barcaça' };
     memory.spec = { ...memory.spec, report_type: 'bqs', source: { common: { fields } } };
     memory.row.extracted_data = {
       arrival_end: null, departure_end: null, bunkering_end: null, meeting_end: '23:20',
-      bunkering_completed_date: '2026-11-02', bunkering_completed_start: '00:00',
+      bunkering_completed_date: '2026-11-14', bunkering_completed_start: '01:00',
+      barge_delivered: 4052.5,
     };
-    const issue = (field: string) => ({ field, message: 'Conferir cronologia' });
     let prompt = '';
     const fetchFn: typeof fetch = async (input, init) => {
       prompt = String(init?.body);
-      return transport(JSON.stringify(
-        ['arrival_end', 'departure_end', 'bunkering_end', 'meeting_end'].map(issue),
-      ))(input, init);
+      return transport(JSON.stringify([
+        ...['arrival_end', 'departure_end', 'bunkering_end', 'meeting_end']
+          .map((field) => ({ field, message: 'Conferir cronologia' })),
+        { field: 'meeting_end', min: 1, max: 2 },
+        { field: 'barge_delivered', min: 100, max: 1000 },
+      ]))(input, init);
     };
 
     await aiReview(payload, { fetchFn, audit: async () => {} });
 
     expect(memory.row.ai_review.status).toBe('done');
     expect(memory.row.extraction_issues).toEqual([
-      { ...issue('meeting_end'), origin: 'ai', level: 'warning', cell: 'E20' },
+      {
+        field: 'barge_delivered',
+        cell: 'L80',
+        level: 'warning',
+        origin: 'ai',
+        message:
+          'Entregue: 4.052,5 está muito fora da faixa plausível (100 a 1.000). Confira vírgula, casas decimais e unidade.',
+        claim: { tipo: 'faixa', min: 100, max: 1000 },
+      },
     ]);
     expect(prompt).toContain('BQS');
     expect(prompt).toContain('bunkering_completed_start');
     expect(prompt).not.toContain('Draft Survey');
+    // Campos vazios nem chegam ao modelo.
+    expect(prompt).toContain('"field\\":\\"meeting_end');
+    expect(prompt).not.toContain('"field\\":\\"arrival_end');
   });
 
 });

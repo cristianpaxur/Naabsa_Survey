@@ -214,6 +214,21 @@ export interface Issue {
   level: IssueLevel;
   message: string;
   origin: IssueOrigin;
+  /**
+   * Aviso de IA: afirmação que o código verificou contra o valor real
+   * (ver `review-policy.ts`). Aviso de IA sem `claim` não é exibido.
+   */
+  claim?: AiRangeClaim;
+}
+
+/**
+ * Única afirmação aceita da IA: o valor numérico está muito fora da faixa
+ * plausível `[min, max]` (0 < min < max) — erro de ordem de grandeza.
+ */
+export interface AiRangeClaim {
+  tipo: 'faixa';
+  min: number;
+  max: number;
 }
 
 /** Valor efetivo de um campo após coerção (serializável em JSONB). */

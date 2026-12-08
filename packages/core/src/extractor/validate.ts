@@ -5,6 +5,8 @@
  * (regex). A pertinência de `enum` já é checada na coerção. Regras cruzadas
  * (`spec.validations`): `compare` e `range`, cada uma com o seu nível/mensagem.
  * No MSC, viagem e purificadores opcionais ausentes geram aviso de revisão.
+ * Datas posteriores a hoje, ordem da cronologia e dígito do IMO ficam em
+ * `deterministic-checks.ts` (substituem o julgamento da IA nesses pontos).
  */
 import type {
   ReportSpec,
@@ -22,6 +24,7 @@ import {
   isDraftSurveyIntermediateField,
 } from '../draft-survey-intermediate';
 import { isCalculatedDifferenceField } from '../review-policy';
+import { validateDeterministicChecks } from './deterministic-checks';
 
 const MSC_SOURCE_REVIEW_FIELDS = new Set([
   'voy',
@@ -34,6 +37,7 @@ export function validate(
   data: Record<string, FieldValue>,
   spec: ReportSpec,
   variant: string | null,
+  today?: string,
 ): Issue[] {
   const issues = validateDraftSurveyIntermediate(data, spec, variant);
   const fields = collectFields(spec, variant, data);
@@ -78,6 +82,7 @@ export function validate(
     const issue = validateRule(rule, data, cellOf);
     if (issue) issues.push(issue);
   }
+  issues.push(...validateDeterministicChecks(data, spec, fields, today));
   return issues;
 }
 

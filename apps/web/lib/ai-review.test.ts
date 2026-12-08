@@ -2,11 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { aiReviewLabel, mergeReviewIssues, type AiReviewState } from './ai-review';
 import type { Issue, NumberFormatMap } from '@naabsa/core';
 
-const warning: Issue = { field: 'imo', cell: 'C17', level: 'warning', origin: 'ai', message: 'IMO suspeito' };
-const state: AiReviewState = { status: 'done', data: { imo: '123', vessel: 'Alpha', flag: 'BR' }, dependencies: { imo: ['imo', 'flag'] } };
+// Avisos de IA só existem como afirmação verificável (claim) confirmada pelo código.
+const warning: Issue = {
+  field: 'loa', cell: 'C20', level: 'warning', origin: 'ai', message: 'LOA: 2.000 m está muito fora da faixa plausível',
+  claim: { tipo: 'faixa', min: 50, max: 400 },
+};
+const state: AiReviewState = { status: 'done', data: { loa: 2000, vessel: 'Alpha', flag: 'BR' }, dependencies: { loa: ['loa', 'flag'] } };
 
 describe('proveniência da precisão analisada pela IA', () => {
-  const numericWarning: Issue = { field: 'dwt', cell: 'D10', level: 'warning', origin: 'ai', message: 'Precisão suspeita' };
+  const numericWarning: Issue = {
+    field: 'dwt', cell: 'D10', level: 'warning', origin: 'ai', message: 'DWT fora da faixa',
+    claim: { tipo: 'faixa', min: 1000, max: 400000 },
+  };
   const data = { dwt: 81.2345, draft: 12, other: 5 };
   const snapshot: AiReviewState = {
     status: 'done', data, numberFormats: { dwt: 2, draft: 3 },
@@ -51,26 +58,42 @@ describe('avisos persistidos e versão dos dados', () => {
       field: 'barge_flowmeter_quantity',
       cell: 'M58',
       message: 'Quantidade incompatível',
+      claim: { tipo: 'faixa', min: 10, max: 1000 },
     };
     const effective = {
-      imo: '123',
+      loa: 2000,
       barge_open_flowmeter: null,
       barge_close_flowmeter: 0,
       barge_flowmeter_type: 'N/A',
-      barge_flowmeter_quantity: '92',
+      barge_flowmeter_quantity: 92000,
     };
     expect(mergeReviewIssues([], [flowmeter, warning], effective, effective, null)).toEqual([warning]);
   });
 
+  it('oculta texto livre gravado (avisos dos prints de 13/11/2026) e mostra só o verificado', () => {
+    const effective = { report_date: '2026-11-14', arrival_end: null, arrival_start: '23:15', loa: 2000 };
+    const legacy = (field: string, message: string): Issue => ({ field, cell: null, level: 'warning', origin: 'ai', message });
+    expect(mergeReviewIssues([], [
+      legacy('report_date', 'Data de término na capa está em 2026, possivelmente ano incorreto/futuro.'),
+      legacy('arrival_end', 'Horário final de embarque do surveyor ausente, embora haja início informado.'),
+      legacy('loa', 'LOA suspeito'),
+      warning,
+    ], effective, effective, null)).toEqual([warning]);
+  });
+
+  it('oculta afirmação que deixou de se confirmar com o valor atual', () => {
+    expect(mergeReviewIssues([], [warning], { loa: 200 }, { loa: 200 }, null)).toEqual([]);
+  });
+
   it('exibe aviso legado e deduplica resultados repetidos', () => {
-    expect(mergeReviewIssues([], [warning, warning], { imo: '123' }, { imo: '123' }, null)).toEqual([warning]);
+    expect(mergeReviewIssues([], [warning, warning], { loa: 2000 }, { loa: 2000 }, null)).toEqual([warning]);
   });
   it('preserva aviso quando somente um campo não relacionado muda', () => {
-    expect(mergeReviewIssues([], [warning], { imo: '123', vessel: 'Beta', flag: 'BR' }, {}, state)).toEqual([warning]);
+    expect(mergeReviewIssues([], [warning], { loa: 2000, vessel: 'Beta', flag: 'BR' }, {}, state)).toEqual([warning]);
   });
   it('invalida quando o campo ou uma dependência muda', () => {
-    expect(mergeReviewIssues([], [warning], { imo: '456', flag: 'BR' }, {}, state)).toEqual([]);
-    expect(mergeReviewIssues([], [warning], { imo: '123', flag: 'US' }, {}, state)).toEqual([]);
+    expect(mergeReviewIssues([], [warning], { loa: 2100, flag: 'BR' }, {}, state)).toEqual([]);
+    expect(mergeReviewIssues([], [warning], { loa: 2000, flag: 'US' }, {}, state)).toEqual([]);
   });
   it.each(['int_fig_diff_mt', 'int_fig_diff_pct', 'fin_fig_diff_mt', 'fin_fig_diff_pct'])(
     'oculta aviso legado do campo calculado %s',

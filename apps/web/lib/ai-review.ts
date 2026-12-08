@@ -1,5 +1,5 @@
 import type { FieldValue, Issue, NumberFormatMap } from '@naabsa/core';
-import { isAiReviewField, pendingExtractionIssues } from '@naabsa/core/review-policy';
+import { isVerifiedAiIssue, pendingExtractionIssues } from '@naabsa/core/review-policy';
 
 export interface AiReviewState {
   status: 'queued' | 'running' | 'done' | 'error' | 'disabled' | 'stale';
@@ -29,7 +29,9 @@ export function mergeReviewIssues(
     : [];
   for (const issue of [...extraction, ...deterministic, ...(persisted ?? []).filter((i) => {
     if (i.origin !== 'ai') return false;
-    if (!isAiReviewField(i.field, effective, context?.reportType)) return false;
+    // Só aviso verificado pelo código com o valor atual; texto livre (inclusive
+    // avisos gravados antes desta regra) nunca é exibido.
+    if (!isVerifiedAiIssue(i, effective)) return false;
     const fields = state?.dependencies?.[i.field] ?? [i.field];
     return [i.field, ...fields].every((f) =>
       Object.hasOwn(snapshot, f) && effective[f] === snapshot[f]

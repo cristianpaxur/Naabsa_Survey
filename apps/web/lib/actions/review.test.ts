@@ -38,13 +38,17 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({
 beforeEach(() => {
   memory.user = true; memory.concurrent = false; request.mockClear(); auditLog.mockClear();
   download.mockReset();
-  memory.row = { id: 'r1', status: 'in_review', variant: null, data_revision: 2, extracted_data: { imo: '111', vessel: 'Alpha' }, operator_overrides: {},
+  memory.row = { id: 'r1', status: 'in_review', variant: null, data_revision: 2, extracted_data: { imo: '111', vessel: 'Alpha', draft_fwd: 95 }, operator_overrides: {},
     extracted_number_formats: { summer_dwt: 2 }, operator_number_formats: {},
-    extraction_issues: [{ field: 'imo', origin: 'ai', level: 'warning', cell: 'C17', message: 'IMO suspeito' }],
-    ai_review: { status: 'done', data: { imo: '111', vessel: 'Alpha' }, dependencies: { imo: ['imo'] } },
+    extraction_issues: [{
+      field: 'draft_fwd', origin: 'ai', level: 'warning', cell: 'C30',
+      message: 'Calado AV: 95 m está muito fora da faixa plausível (2 a 25 m).', claim: { tipo: 'faixa', min: 2, max: 25 },
+    }],
+    ai_review: { status: 'done', data: { imo: '111', vessel: 'Alpha', draft_fwd: 95 }, dependencies: { draft_fwd: ['draft_fwd'] } },
     report_specs: { spec: { source: { common: { fields: {
       imo: { type: 'string', label: 'IMO', cell: 'C17', section: 'Navio' }, vessel: { type: 'string', label: 'Navio', cell: 'C18', section: 'Navio' },
       summer_dwt: { type: 'number', label: 'Porte bruto', cell: 'D10', section: 'Navio', decimals: 3 },
+      draft_fwd: { type: 'number', label: 'Calado AV', cell: 'C30', section: 'Calados', unit: 'm' },
     } }, by_variant: {} }, validations: [] } },
   };
 });
@@ -123,14 +127,20 @@ describe('revisão integrada nas server actions', () => {
       vessel_name: 'MV Alpha', port: 'Santos', cargo: 'Grãos',
       initial_date: '2026-11-01', final_date: '2026-11-03',
       initial_start: null, initial_end: '08:50', final_start: null, final_end: '16:00',
-      intermediate_cargo_quantity: null,
+      intermediate_cargo_quantity: null, lbp: 1900,
     };
-    const finalWarning = { field: 'final_start', cell: 'M9', level: 'warning', origin: 'ai', message: 'Início final ausente' };
+    // A IA não opina sobre campo vazio: a ausência é da validação determinística.
+    const missingWarning = { field: 'final_start', cell: 'M9', level: 'warning', origin: 'ai', message: 'Início final ausente' };
+    const finalWarning = {
+      field: 'lbp', cell: 'C21', level: 'warning', origin: 'ai',
+      message: 'LBP: 1.900 m está muito fora da faixa plausível (50 a 400 m).', claim: { tipo: 'faixa', min: 50, max: 400 },
+    };
     memory.row.report_specs.spec = spec;
     memory.row.spreadsheet_path = 'r1/spreadsheet.xlsx';
     memory.row.extracted_data = { ...extracted };
     memory.row.extraction_issues = [
       { field: 'initial_start', cell: 'M7', level: 'warning', origin: 'ai', message: 'Início inicial ausente' },
+      missingWarning,
       finalWarning,
     ];
     memory.row.ai_review = { status: 'done', ...(hasSnapshot ? { data: extracted } : {}) };
@@ -180,7 +190,7 @@ describe('revisão integrada nas server actions', () => {
     memory.row.extracted_data.summer_dwt = 81.2345;
     memory.row.ai_review = {
       status: 'done', data: { ...memory.row.extracted_data },
-      numberFormats: { summer_dwt: 2 }, dependencies: { imo: ['summer_dwt'] },
+      numberFormats: { summer_dwt: 2 }, dependencies: { draft_fwd: ['summer_dwt'] },
     };
     expect(await setOverride('r1', 'summer_dwt', 81.2345, 3)).toMatchObject({
       issues: [], aiReview: { status: 'stale' }, revision: 3,
@@ -204,7 +214,7 @@ describe('revisão integrada nas server actions', () => {
     memory.row.extracted_number_formats = extractedFormats;
     memory.row.ai_review = {
       status: 'done', data: { ...memory.row.extracted_data },
-      numberFormats: { summer_dwt: snapshotDecimals }, dependencies: { imo: ['summer_dwt'] },
+      numberFormats: { summer_dwt: snapshotDecimals }, dependencies: { draft_fwd: ['summer_dwt'] },
     };
     const result = await getReviewStatus('r1');
     expect(result).toMatchObject({ issues: retained ? [memory.row.extraction_issues[0]] : [] });
@@ -272,11 +282,11 @@ describe('revisão integrada nas server actions', () => {
   });
 
   it('consulta de polling retorna avisos já persistidos sem depender de novo job', async () => {
-    expect(await getReviewStatus('r1')).toMatchObject({ issues: [{ origin: 'ai', message: 'IMO suspeito' }], aiReview: { status: 'done' }, revision: 2 });
+    expect(await getReviewStatus('r1')).toMatchObject({ issues: [{ origin: 'ai', field: 'draft_fwd' }], aiReview: { status: 'done' }, revision: 2 });
   });
   it('edição não relacionada preserva aviso; edição do próprio dado o invalida', async () => {
     expect(await setOverride('r1', 'vessel', 'Beta')).toMatchObject({ issues: [{ origin: 'ai' }], revision: 3 });
-    expect(await setOverride('r1', 'imo', '222')).toMatchObject({ issues: [], revision: 4 });
+    expect(await setOverride('r1', 'draft_fwd', 9.5)).toMatchObject({ issues: [], revision: 4 });
   });
   it('mudança concorrente não é sobrescrita; sessão expirada não dispara IA', async () => {
     memory.concurrent = true;
@@ -309,20 +319,24 @@ describe('revisão integrada nas server actions', () => {
     expect(await confirmData('r1')).toEqual({ ok: true });
   });
 
-  it('filtra falsos avisos já salvos e preserva dúvidas reais sobre cronologia BQS', async () => {
+  it('oculta texto livre já salvo da IA e mantém só a afirmação verificada (BQS)', async () => {
     memory.row.report_specs.spec = bqsSpec;
     const extracted = {
       arrival_end: null, departure_end: null, bunkering_end: null, meeting_end: '23:20',
-      bunkering_completed_date: '2026-11-02', bunkering_completed_start: '00:00',
+      bunkering_completed_date: '2026-11-02', bunkering_completed_start: '00:00', vessel_open_fore: 95,
     };
     const warning = (field: string) => ({ field, cell: null, level: 'warning', origin: 'ai', message: 'Conferir horário' });
+    const verified = {
+      field: 'vessel_open_fore', cell: null, level: 'warning', origin: 'ai',
+      message: 'Calado proa: 95 está muito fora da faixa plausível (2 a 20).', claim: { tipo: 'faixa', min: 2, max: 20 },
+    };
     memory.row.extracted_data = extracted;
-    memory.row.extraction_issues = ['arrival_end', 'departure_end', 'bunkering_end', 'meeting_end'].map(warning);
+    memory.row.extraction_issues = [...['arrival_end', 'departure_end', 'bunkering_end', 'meeting_end'].map(warning), verified];
     memory.row.ai_review = { status: 'done', data: extracted };
 
     const status = await getReviewStatus('r1');
     if ('error' in status) throw new Error(status.error);
-    expect(status.issues.filter(i => i.origin === 'ai')).toEqual([warning('meeting_end')]);
+    expect(status.issues.filter(i => i.origin === 'ai')).toEqual([verified]);
   });
 
 });

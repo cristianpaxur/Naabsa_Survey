@@ -107,3 +107,46 @@ extraiu 138 campos sem pendências. O término às 01:00 do dia seguinte aparece
 na revisão e nos dados do Time Log enviados ao Word. O ensaio simulou avisos de
 IA e confirmou a mensagem de origem após provocar um rótulo incompatível e um
 horário ilegível.
+
+- [x] T-023 Blindar os avisos da revisão: a IA só faz afirmações que o código
+  verifica, e datas, cronologia, IMO e ausências passam a ter regras
+  determinísticas. Ler os rótulos do Time Log sem diferenciar maiúsculas de
+  minúsculas nem espaços extras.
+
+A revisão de 13/11/2026 mostrou avisos falsos nas células `F20` e `F27`, que
+estavam vazias, e um aviso em `C15` dizendo que a data de 2026 estava "no
+futuro", porque o modelo não sabia a data de hoje. O histórico mostra o mesmo
+padrão em outras correções, cada uma remendando o prompt: tonelagem
+"truncada" na convenção de milhares, precisão decimal, diferenças calculadas,
+fluxômetro sem leitura, total do navio, início "ausente" e fase intermediária
+inexistente. A correção muda o contrato em vez de acrescentar mais um remendo.
+
+- **A IA não escreve avisos.** Ela só pode afirmar que um campo numérico
+  informado está fora da faixa plausível `{field, min, max}`, com
+  `0 < min < max`. O código confere com o valor real e só publica quando o
+  valor está mais de 3× fora da faixa, o que indica vírgula deslocada, dígito a
+  mais ou unidade trocada. A mensagem é escrita pelo código com os valores. A
+  afirmação fica gravada em `Issue.claim` e é conferida de novo na tela.
+- **Texto livre é descartado**, inclusive os avisos já gravados, que somem ao
+  publicar. Ficam de fora da IA os campos vazios, `-`, `N/A` e `N/I`, os
+  campos calculados, a tonelagem abaixo de 1000 (escala ambígua) e o
+  fluxômetro sem leituras.
+- **Novas regras determinísticas** (`deterministic-checks.ts`), todas de nível
+  aviso:
+  - Data de evento posterior a amanhã, com um dia de folga para o fuso. Datas
+    de calibração ficam de fora.
+  - Desembarque antes do embarque e término do abastecimento antes do início
+    no BQS.
+  - Vistoria final antes da inicial no Draft Survey.
+  - Dígito verificador do IMO.
+  - A cronologia compara data e hora, então operações que cruzam a meia-noite
+    não geram aviso.
+- `normalizeRowLabel` iguala maiúsculas, minúsculas e espaços, inclusive NBSP,
+  tanto no extrator quanto na cronologia do Word.
+
+Validação local: `pnpm lint` e `pnpm typecheck` passaram. As suítes de core
+(311), db (38), web (274) e golden (8) passaram. No worker, os testes pesados
+de DOCX passaram com o tempo-limite ampliado (119/119); na rodada paralela,
+falharam apenas por tempo. As novas regras não geraram nenhum aviso nas
+quatro planilhas do repositório. Os dados da revisão de 13/11/2026 também não
+geraram aviso.
