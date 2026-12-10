@@ -105,7 +105,7 @@ describe.each([
 });
 
 describe('buildReportDocxFromTemplate', () => {
-  it('remove a sequência de espaçadores antes da seção numerada após o sumário completo', async () => {
+  it('remove os espaçadores depois do sumário e põe a quebra de seção na última entrada', async () => {
     const docx = await buildReportDocxFromTemplate({
       data: { intermediate_date: '2026-11-23' },
       variant: 'loading',
@@ -118,11 +118,13 @@ describe('buildReportDocxFromTemplate', () => {
     const heading = xml.indexOf('w:name="s1"');
     const lastTocEntry = xml.lastIndexOf('w:anchor="s6"', heading);
     expect(lastTocEntry).toBeGreaterThan(-1);
+    const startOfEntry = xml.lastIndexOf('<w:p ', lastTocEntry);
     const endOfEntry = xml.indexOf('</w:p>', lastTocEntry) + '</w:p>'.length;
+    // The last entry ends the front section: nothing can fall onto a blank page.
+    expect(xml.slice(startOfEntry, lastTocEntry)).toContain('<w:sectPr');
     const between = xml.slice(endOfEntry, heading);
-    expect(between).toContain('<w:sectPr');
-    // One spacer ends the front section and one paragraph starts Background.
-    expect(between.match(/<w:p\b/g)).toHaveLength(2);
+    expect(between).not.toContain('<w:sectPr');
+    expect(between.match(/<w:p\b/g)).toHaveLength(1);
   });
 
   it('usa só o nome do porto na capa e preserva Delivered textual e os horários das fases', async () => {

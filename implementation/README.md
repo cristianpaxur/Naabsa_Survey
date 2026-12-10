@@ -31,7 +31,7 @@
 | [019](./019-bqs/spec.md) | BQS: planilha e modelo Word | Word anotado do cliente, 09/12/2026 | 🟠 BQS v5 validada localmente | 24/26. V3 ativa em produção; v5 (texto do Word anotado + extração v4) cadastrada pela 0034, com revisão e trava do modelo do cliente antes do editor (T-026); homologação e ativação pendentes (T-025) |
 | [020](./020-dynamic-toc/spec.md) | Índice com páginas atualizáveis | correção do feedback do cliente | 🟠 Código validado localmente | 4/5; homologação online pendente |
 | [021](./021-editor-page-numbering/spec.md) | Salvamento do Collabora e numeração após Contents | feedback do cliente | 🟠 Código e PDF validados localmente | 5/6; publicação e homologação online pendentes |
-| [022](./022-page-numbering-from-cover/spec.md) | Numeração contada desde a capa, exibida só após o sumário (Draft, MSC, BQS) | feedback do cliente | 🟠 Código e PDF validados localmente | 5/6; publicação e homologação online pendentes |
+| [022](./022-page-numbering-from-cover/spec.md) | Numeração contada desde a capa, exibida só após o sumário (Draft, MSC, BQS) | feedback do cliente | 🟠 Código e PDF validados localmente | 6/7; quebra de seção na última entrada do sumário (T-007); publicação e homologação online pendentes |
 | [023](./023-client-model-fidelity/spec.md) | Fidelidade ao Word anotado do cliente (Draft Survey e MSC) | diagnóstico do BQS MV LOCARNO, fases 2 e 4; trava antes do editor | 🟠 Código e PDF validados localmente | 12/14. Revisão e trava do Word conferem o modelo do cliente; build do web sem `tests/` (T-014); confirmar desvios e decisões com o cliente e homologar |
 
 ---

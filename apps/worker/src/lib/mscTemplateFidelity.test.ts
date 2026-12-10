@@ -339,8 +339,9 @@ describe('MSC — fidelity to the revised Word template', () => {
         paragraph.includes(`w:anchor="${bookmark}"`),
       );
       expect(target, `${bookmark}: linked Contents entry`).toBeDefined();
+      // The last entry also carries the break that ends Cover/Contents.
       expect(
-        properties(target!, 'pPr'),
+        properties(target!, 'pPr').replace(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/, ''),
         `${bookmark}: exact TOC paragraph properties`,
       ).toBe(properties(source, 'pPr'));
       expect(textOf(target!), `${bookmark}: measured page cache`).toMatch(
@@ -349,6 +350,14 @@ describe('MSC — fidelity to the revised Word template', () => {
       if (target!.includes('PAGEREF'))
         expect(target).toMatch(new RegExp(`PAGEREF\\s+${bookmark}(?:\\s|<)`));
     }
+    const carriers = tocEntries
+      .filter(([bookmark]) =>
+        paragraphs(xml)
+          .find((paragraph) => paragraph.includes(`w:anchor="${bookmark}"`))!
+          .includes('<w:sectPr'),
+      )
+      .map(([bookmark]) => bookmark);
+    expect(carriers).toEqual([tocEntries.at(-1)![0]]);
     const tocText = tocEntries
       .map(([bookmark]) =>
         textOf(

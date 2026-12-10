@@ -34,9 +34,17 @@ function expectNumberedAfterContents(docx: Buffer, heading: string) {
   expect(headingAt).toBeGreaterThan(0);
   const front = sections.filter((s) => s.index! < headingAt);
   expect(front).toHaveLength(1);
-  expect(front[0]!.index).toBeGreaterThan(
-    xml.lastIndexOf('w:anchor=', headingAt),
+  // A quebra vai na última entrada do sumário: nenhum parágrafo fica sozinho
+  // entre o sumário e o título para cair numa página em branco no editor.
+  const lastEntry = xml.lastIndexOf('w:anchor=', headingAt);
+  const entryStart = Math.max(
+    xml.lastIndexOf('<w:p>', lastEntry),
+    xml.lastIndexOf('<w:p ', lastEntry),
   );
+  expect(front[0]!.index).toBeGreaterThan(entryStart);
+  expect(front[0]!.index).toBeLessThan(lastEntry);
+  const entryEnd = xml.indexOf('</w:p>', lastEntry) + '</w:p>'.length;
+  expect(xml.slice(entryEnd, headingAt).match(/<w:p\b/g)).toHaveLength(1);
   expect(front[0]![0]).toContain('<w:titlePg/>');
   for (const type of ['default', 'first']) {
     const text = footer(zip, front[0]![0], type);

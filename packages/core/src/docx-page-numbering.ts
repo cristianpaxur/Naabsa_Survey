@@ -49,6 +49,44 @@ const isSpacer = (paragraph: string): boolean => {
   );
 };
 
+/** Top-level paragraphs (self-closing or with content) of a body fragment. */
+const PARAGRAPHS = /<w:p\b[^>]*\/>|<w:p\b[^>]*>(?:(?!<\/?w:p\b)[\s\S])*<\/w:p>/g;
+
+/**
+ * Put the section break that ends Cover/Contents on the last Contents entry.
+ * A separate paragraph carrying it, however small, falls alone onto a new
+ * page whenever Contents fills its page, leaving a blank page before the
+ * first numbered heading.
+ * Only empty padding and the break carrier may sit between the last entry and
+ * the heading; anything else is left as is.
+ */
+function breakOnLastEntry(xml: string, headingStart: number): string {
+  const lastEntry = xml.lastIndexOf('w:anchor="', headingStart);
+  if (lastEntry < 0) return xml;
+  const entryStart = paragraphStart(xml, lastEntry);
+  const entryEnd = xml.indexOf('</w:p>', lastEntry) + '</w:p>'.length;
+  if (entryStart < 0 || entryEnd <= lastEntry || entryEnd > headingStart)
+    return xml;
+  const entry = xml.slice(entryStart, entryEnd);
+  if (!ONE_PARAGRAPH.test(entry) || /<w:(?:sectPr|pPrChange)\b/.test(entry))
+    return xml;
+  const between = xml.slice(entryEnd, headingStart);
+  const sections = between.match(SECTION) ?? [];
+  const paragraphs = between.match(PARAGRAPHS) ?? [];
+  if (
+    sections.length !== 1 ||
+    between.replace(PARAGRAPHS, '').trim() !== '' ||
+    !paragraphs.every((paragraph) => isSpacer(paragraph.replace(SECTION, '')))
+  )
+    return xml;
+  const close = entry.lastIndexOf('</w:pPr>');
+  const merged =
+    close >= 0
+      ? entry.slice(0, close) + sections[0] + entry.slice(close)
+      : entry.replace(/^<w:p\b[^>]*>/, (open) => `${open}<w:pPr>${sections[0]}</w:pPr>`);
+  return xml.slice(0, entryStart) + merged + xml.slice(headingStart);
+}
+
 /** Remove only the PAGE restart; keep number format and other attributes. */
 const withoutRestart = (section: string): string =>
   section.replace(PAGE_NUMBER_TYPE, (_element, attributes: string) => {
@@ -65,12 +103,14 @@ const withoutRestart = (section: string): string =>
  * - The first numbered heading (target of the first Contents entry, `s1` or
  *   `<type>_s1`) starts the next section on a new page without restarting
  *   PAGE, so it shows its physical page number (3 after Cover and Contents).
- * - Empty template padding between Contents and that heading collapses into one
- *   minimal paragraph carrying the section break, avoiding blank pages.
+ * - Empty template padding between Contents and that heading is removed and the
+ *   section break rides on the last Contents entry, so no paragraph can fall
+ *   alone onto a blank page (`breakOnLastEntry`).
  *
  * Already split documents (including the former Draft Survey layout that
  * restarted PAGE at 1) only lose the restart and any PAGE field left in front
- * footers. Body text, images and unrelated parts are preserved, and a compliant
+ * footers; a separate break paragraph left by an earlier version moves onto
+ * the last entry. Body text, images and unrelated parts are preserved, and a compliant
  * document is returned unchanged (byte-for-byte no-op).
  */
 export function numberPagesAfterContents(docx: Buffer): Buffer {
@@ -150,8 +190,11 @@ export function numberPagesAfterContents(docx: Buffer): Buffer {
     );
 
   let xml: string;
+  // The front section may already end on the last entry itself.
+  const lastEntryStart = paragraphStart(original, lastEntry);
   const boundary = sections.find(
-    (section) => section.index! > lastEntry && section.index! < headingStart,
+    (section) =>
+      section.index! > lastEntryStart && section.index! < headingStart,
   );
   if (boundary) {
     // Already split: drop restarts after Contents and PAGE left in front matter.
@@ -191,6 +234,10 @@ export function numberPagesAfterContents(docx: Buffer): Buffer {
       body +
       rest.slice(containerOffset + section.length);
   }
+  // Heading position in the adjusted XML: front-matter edits shift offsets.
+  target.lastIndex = entry.index;
+  const moved = target.exec(xml);
+  if (moved) xml = breakOnLastEntry(xml, paragraphStart(xml, moved.index));
   if (xml === original) return docx;
   zip.file('word/document.xml', xml);
   zip.file('word/_rels/document.xml.rels', rels);

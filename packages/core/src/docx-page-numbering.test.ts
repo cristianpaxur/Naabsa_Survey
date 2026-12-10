@@ -62,9 +62,17 @@ function expectNumberedAfterContents(docx: Buffer, name = 's1') {
   const headingAt = xml.indexOf(`w:name="${name}"`);
   const front = sections.filter((s) => xml.indexOf(s) < headingAt);
   expect(front).toHaveLength(1);
-  expect(xml.indexOf(front[0]!)).toBeGreaterThan(
-    xml.lastIndexOf('w:anchor=', headingAt),
+  // A quebra vai na última entrada do sumário: nenhum parágrafo fica sozinho
+  // entre o sumário e o título para cair numa página em branco.
+  const lastEntry = xml.lastIndexOf('w:anchor=', headingAt);
+  const entryStart = Math.max(
+    xml.lastIndexOf('<w:p>', lastEntry),
+    xml.lastIndexOf('<w:p ', lastEntry),
   );
+  expect(xml.indexOf(front[0]!)).toBeGreaterThan(entryStart);
+  expect(xml.indexOf(front[0]!)).toBeLessThan(lastEntry);
+  const entryEnd = xml.indexOf('</w:p>', lastEntry) + '</w:p>'.length;
+  expect(xml.slice(entryEnd, headingAt).match(/<w:p\b/g)).toHaveLength(1);
   expect(front[0]).toContain('<w:titlePg/>');
   expect(front[0]).toContain('r:id="cover"');
   const frontFooter = footerOf(docx, front[0]!);
@@ -98,7 +106,7 @@ describe('numeração contada desde a capa e exibida após o sumário', () => {
     ).toBe(footerRels);
   });
 
-  it('MSC: troca a sequência de espaçadores por um único parágrafo de quebra', () => {
+  it('MSC: tira a sequência de espaçadores e leva a quebra para a última entrada', () => {
     const original = packageOf(
       `${contents()}${spacer.repeat(24)}${heading()}${manual}${templateSection()}<w:sectPr><w:type w:val="continuous"/>${geometry}<w:titlePg/></w:sectPr>`,
     );
@@ -109,8 +117,52 @@ describe('numeração contada desde a capa e exibida após o sumário', () => {
       xml.lastIndexOf('</w:hyperlink>'),
       xml.indexOf('w:name="s1"'),
     );
-    expect(between.match(/<w:p\b/g)).toHaveLength(2); // quebra de seção e título
+    expect(between.match(/<w:p\b/g)).toHaveLength(1); // só o título
     expect(xml).not.toContain('SemEspaamento');
+  });
+
+  it('documento da versão anterior: a quebra sozinha depois do sumário vai para a última entrada', () => {
+    const front = templateSection().replace('r:id="footer"', 'r:id="naabsaFrontFooter1"');
+    const body = templateSection()
+      .replace('<w:titlePg/>', '')
+      .replace('<w:headerReference w:type="first" r:id="cover"/>', '')
+      .replace(geometry, `<w:type w:val="nextPage"/>${geometry}`);
+    const entry =
+      '<w:p><w:pPr><w:pStyle w:val="SemEspaamento"/><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="10150"/></w:tabs></w:pPr><w:hyperlink w:anchor="s6"><w:r><w:t>6. Attachment</w:t></w:r></w:hyperlink></w:p>';
+    const carrier = `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr>${front}</w:pPr></w:p>`;
+    const original = packageOf(
+      `${contents()}${entry}${carrier}${heading()}${manual}${body}`,
+      (zip) => {
+        zip.file(
+          'word/_rels/document.xml.rels',
+          '<Relationships><Relationship Id="footer" Type="footer" Target="footer1.xml"/><Relationship Id="naabsaFrontFooter1" Type="footer" Target="/word/naabsa-front-footer1.xml"/></Relationships>',
+        );
+        zip.file(
+          'word/naabsa-front-footer1.xml',
+          '<w:ftr><w:p><w:r><w:t>surveyors@naabsa.com.br</w:t></w:r></w:p></w:ftr>',
+        );
+      },
+    );
+    const updated = numberPagesAfterContents(original);
+    expectNumberedAfterContents(updated);
+    const xml = xmlOf(updated);
+    expect(xml).toContain(
+      `<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="10150"/></w:tabs>${front}</w:pPr><w:hyperlink w:anchor="s6">`,
+    );
+    expect(xml).not.toContain('w:lineRule="exact"');
+    expect(xml).toContain(manual);
+    expect(numberPagesAfterContents(updated)).toBe(updated);
+  });
+
+  it('com conteúdo entre o sumário e o título, mantém o parágrafo da quebra', () => {
+    const note = paragraph('Nota do operador');
+    const original = packageOf(
+      `${contents()}${note}${heading()}${manual}${templateSection()}`,
+    );
+    const xml = xmlOf(numberPagesAfterContents(original));
+    const between = xml.slice(xml.indexOf(note), xml.indexOf('w:name="s1"'));
+    expect(between).toContain('<w:sectPr');
+    expect(xml.slice(0, xml.indexOf(note))).not.toContain('<w:sectPr');
   });
 
   it('BQS: título com pageBreakBefore logo após o sumário e seções contínuas', () => {
