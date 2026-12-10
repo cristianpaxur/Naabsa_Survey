@@ -59,6 +59,7 @@ COPY templates/bqs.v2.clean.docx ./templates/bqs.v2.clean.docx
 COPY templates/bqs.v3.clean.docx ./templates/bqs.v3.clean.docx
 COPY templates/bqs.v4.clean.docx ./templates/bqs.v4.clean.docx
 COPY templates/bqs.v5.clean.docx ./templates/bqs.v5.clean.docx
+COPY templates/bqs.v5.model-text.json ./templates/bqs.v5.model-text.json
 ENV NODE_ENV=production
 # node:22-slim já inclui o usuário não-root `node`.
 USER node

@@ -21,3 +21,15 @@ Recebidos em 2026-06-23 (PRD §15). Estrutura:
 > ⚠️ O spec `draft_survey.v1.json` mira o **contrato v2** do schema (multi-aba). O `validateSpec`
 > e o extractor atuais são v1 (aba única) — precisam ser estendidos antes de validar/extrair este
 > spec (ver `implementation/003 .../tasks.md`, T-013..T-016).
+
+## BQS — planilha real anonimizada (layout v4/v5)
+
+| Caminho | Conteúdo |
+|---|---|
+| `planilhas/bqs/bqs.real.v4.xlsx` | Amostra atualizada do cliente (`Bunker Qauntiy Survey - Atualizado (1).xlsx`, SHA-256 `be9744b7…`), anonimizada por `scripts/build_bqs_real_fixture.mjs` |
+
+O script preserva células, fórmulas, valores em cache e formatos. Ele troca só pessoas,
+navio, barcaça, IMO, indicativo de chamada e metadados do arquivo, e falha se algum desses
+textos sobrar. A extração com a spec v5 é idêntica à da original, exceto por esses campos.
+A original fica fora do repositório. Ela deixa em branco cliente, operador, calibrações do
+fluxômetro e do termômetro e o lacre do termômetro; os testes completam esses dados.

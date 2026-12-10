@@ -108,10 +108,32 @@ describe('montagem inicial com CAS', () => {
     expect(state.row.working_docx_path).toBeNull();
   });
 
-  it('tipos sem modelo anotado (BQS) não passam pela trava', async () => {
+  it.each([3, 4, undefined])('BQS v%s (sem o texto do cliente) não passa pela trava', async (templateVersion) => {
     state.row.type_slug = 'bqs';
+    assemble.mockResolvedValue({ docx: Buffer.from('BQS'), templateVersion, modelConditions: [] });
     await buildWorkingDocx({ reportId: 'r1', generation: 'g1' });
     expect(gate).not.toHaveBeenCalled();
+    expect(state.row.working_docx_revision).toBe(1);
+  });
+
+  it('BQS v5 passa pela trava e, recusado, não chega ao editor', async () => {
+    const { ClientModelGateError } = await import('../lib/clientModelGate');
+    state.row.type_slug = 'bqs';
+    assemble.mockResolvedValue({
+      docx: Buffer.from('BQS V5'),
+      templateVersion: 5,
+      modelConditions: ['barge_open_declared', 'cargo_operation'],
+    });
+    gate.mockImplementationOnce(() => {
+      throw new ClientModelGateError('Dados ausentes', { missingData: ['Client: —'], missingText: [], leftovers: [] });
+    });
+    await expect(buildWorkingDocx({ reportId: 'r1', generation: 'g1' })).rejects.toBeInstanceOf(ClientModelGateError);
+    expect(gate).toHaveBeenCalledWith(Buffer.from('BQS V5'), 'bqs', ['barge_open_declared', 'cargo_operation']);
+    expect(upload).not.toHaveBeenCalled();
+    expect(state.row.working_docx_path).toBeNull();
+
+    await buildWorkingDocx({ reportId: 'r1', generation: 'g1' });
+    expect(gate).toHaveBeenCalledTimes(2);
     expect(state.row.working_docx_revision).toBe(1);
   });
 

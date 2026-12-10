@@ -36,6 +36,11 @@ vi.mock('../lib/buildDocxMsc', () => ({
   updateMscTocPages: (docx: Buffer) => docx,
 }));
 const gate = vi.hoisted(() => vi.fn());
+const replaceBqs = vi.hoisted(() => vi.fn(() => Buffer.from('BQS PHOTOS + ORIGINAL TEXT')));
+vi.mock('../lib/bqsDocument', () => ({
+  replaceBqsPhotoSections: (...args: unknown[]) => replaceBqs(...(args as [])),
+  paginateBqsDocx: async (docx: Buffer) => docx,
+}));
 vi.mock('../lib/clientModelGate', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/clientModelGate')>()),
   assertClientModelDocument: (...args: unknown[]) => gate(...args),
@@ -189,4 +194,34 @@ describe('MSC photo refresh with optimistic publication', () => {
       expect(assemble).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('BQS photo refresh', () => {
+  it('v5: confere o Word novo com o modelo do cliente antes de trocar as fotos', async () => {
+    state.row.type_slug = 'bqs';
+    assemble.mockResolvedValue({
+      docx: Buffer.from('FRESH BQS'),
+      templateVersion: 5,
+      modelConditions: ['cargo_operation'],
+    });
+    gate.mockImplementationOnce(() => {
+      throw new Error('O documento não foi aberto no editor porque não confere com o modelo do cliente.');
+    });
+    await expect(buildWorkingDocx(payload())).rejects.toThrow('modelo do cliente');
+    expect(gate).toHaveBeenCalledWith(Buffer.from('FRESH BQS'), 'bqs', ['cargo_operation']);
+    expect(replaceBqs).not.toHaveBeenCalled();
+    expect(state.row.working_docx_path).toBe('original.docx');
+
+    await buildWorkingDocx(payload());
+    expect(replaceBqs).toHaveBeenCalledWith(Buffer.from('ORIGINAL TEXT'), Buffer.from('FRESH BQS'));
+    expect(state.row.working_docx_revision).toBe(5);
+  });
+
+  it('v3: segue sem a trava', async () => {
+    state.row.type_slug = 'bqs';
+    assemble.mockResolvedValue({ docx: Buffer.from('FRESH BQS'), templateVersion: 3 });
+    await buildWorkingDocx(payload());
+    expect(gate).not.toHaveBeenCalled();
+    expect(state.row.working_docx_revision).toBe(5);
+  });
 });

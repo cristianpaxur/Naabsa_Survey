@@ -2,7 +2,12 @@ import ExcelJS from 'exceljs';
 import PizZip from 'pizzip';
 import { readFile } from 'node:fs/promises';
 import { beforeAll, expect, it } from 'vitest';
-import { runExtraction, validateSpec, type ReportSpec } from '@naabsa/core';
+import {
+  runExtraction,
+  validateClientModelFields,
+  validateSpec,
+  type ReportSpec,
+} from '@naabsa/core';
 import {
   auditBqsCalculations,
   buildReportDocxBqs,
@@ -286,7 +291,13 @@ it('a v5 lê a planilha exatamente como a v4; só o Word muda', async () => {
   const after = runExtraction(reloaded, v5.spec);
   expect(after.data).toEqual(before.data);
   expect(after.tables).toEqual(before.tables);
-  expect(after.issues).toEqual(before.issues);
+  // A revisão da v5 também cobra o que o Word do cliente imprime; o resto é igual.
+  const clientModel = validateClientModelFields(after.data, v5.spec, null);
+  expect(clientModel.length).toBeGreaterThan(0);
+  const extra = new Set(clientModel.map((issue) => JSON.stringify(issue)));
+  expect(after.issues.filter((issue) => !extra.has(JSON.stringify(issue)))).toEqual(
+    before.issues,
+  );
   expect(after.data).toMatchObject({
     engine_room_temperature: 38,
     sea_water_temperature: 24.5,

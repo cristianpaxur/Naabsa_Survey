@@ -27,6 +27,7 @@ import {
   draftSurveySheetImagePath,
   hasDraftSurveyIntermediate,
   validateDraftSurveyIntermediate,
+  bqsClientModelConditions,
   type DraftSurveySheetPhase as SheetPhase,
   type ReportSpec,
   type FieldValue,
@@ -260,8 +261,10 @@ export interface BuiltWorkingDocx {
   docx: Buffer;
   data: Record<string, FieldValue>;
   variant: 'loading' | 'discharge' | null;
-  /** Condições do modelo do cliente (Draft Survey e MSC) para `clientModelGate`. */
+  /** Condições do modelo do cliente (Draft Survey, MSC e BQS) para `clientModelGate`. */
   modelConditions?: string[];
+  /** Versão do template do BQS: só a v5 segue o modelo do cliente (`clientModelFor`). */
+  templateVersion?: number;
 }
 export async function buildWorkingDocx(
   svc: ReturnType<typeof getServiceClient>,
@@ -454,7 +457,13 @@ export async function buildWorkingDocx(
     const audit = auditBqsCalculations(base);
     if (audit.length) throw new Error(`BQS: ${audit.join('; ')}`);
     const { buildPaginatedDocxBqs } = await import('../lib/bqsDocument');
-    return { docx: await buildPaginatedDocxBqs(base), data, variant: null };
+    return {
+      docx: await buildPaginatedDocxBqs(base),
+      data,
+      variant: null,
+      templateVersion: spec.version,
+      modelConditions: bqsClientModelConditions(data),
+    };
   }
 
   // ── MSC: builder dedicado (sem variantes, sem sheetImages, sem phases). ──

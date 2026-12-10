@@ -4,8 +4,8 @@
  * Por campo (nível `error`): required (vazio), min/max (numérico), pattern
  * (regex). A pertinência de `enum` já é checada na coerção. Regras cruzadas
  * (`spec.validations`): `compare` e `range`, cada uma com o seu nível/mensagem.
- * Draft Survey e MSC: campo que o modelo do cliente imprime e está vazio é erro
- * (`client-model-fields.ts`).
+ * Draft Survey, MSC e BQS v5: campo que o modelo do cliente imprime e está
+ * vazio é erro (`client-model-fields.ts`).
  * Datas posteriores a hoje, ordem da cronologia e dígito do IMO ficam em
  * `deterministic-checks.ts` (substituem o julgamento da IA nesses pontos).
  */

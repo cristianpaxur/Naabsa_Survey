@@ -35,6 +35,8 @@ export interface ModelText {
   tolerated?: { pattern: string; replacement: string; reason: string }[];
   /** Trechos que o sistema ainda não preenche: "—" ali não bloqueia. */
   manual_regions?: { when: string; reason: string }[];
+  /** Notas do Word anotado deste modelo (expressões, sem diferenciar maiúsculas). */
+  annotations?: string[];
   paragraphs: ModelParagraph[];
 }
 
@@ -80,10 +82,12 @@ const TOKEN =
  * vem depois do parágrafo que o contém), sem a cópia `mc:Fallback`.
  */
 export function documentParagraphs(docx: Buffer): DocumentParagraph[] {
-  const xml = new PizZip(docx)
-    .file('word/document.xml')!
-    .asText()
-    .replace(/<mc:Fallback\b[\s\S]*?<\/mc:Fallback>/g, '');
+  return xmlParagraphs(new PizZip(docx).file('word/document.xml')!.asText());
+}
+
+/** Como `documentParagraphs`, a partir do `word/document.xml`. */
+export function xmlParagraphs(documentXml: string): DocumentParagraph[] {
+  const xml = documentXml.replace(/<mc:Fallback\b[\s\S]*?<\/mc:Fallback>/g, '');
   const result: DocumentParagraph[] = [];
   const open: DocumentParagraph[] = [];
   for (const [tag, selfClosing, text] of xml.matchAll(TOKEN)) {
@@ -225,6 +229,12 @@ export function documentDefects(
   const tolerated = (model.tolerated ?? []).map(
     (rule) => [new RegExp(rule.pattern, 'g'), rule.replacement] as const,
   );
+  const leftovers: [RegExp, string][] = [
+    ...LEFTOVERS,
+    ...(model.annotations ?? []).map(
+      (pattern) => [new RegExp(pattern, 'i'), 'anotação do Word do cliente'] as [RegExp, string],
+    ),
+  ];
   const texts = document.map((paragraph) =>
     tolerated.reduce(
       (text, [pattern, replacement]) => text.replace(pattern, replacement),
@@ -303,7 +313,7 @@ export function documentDefects(
       !manual.some(([start, end]) => index >= start && index < end)
     )
       dataAt(index, dashOnly && previous ? `${snippet(previous, 60)}: ${text}` : snippet(text));
-    for (const [pattern, reason] of LEFTOVERS) {
+    for (const [pattern, reason] of leftovers) {
       const found = pattern.exec(paragraph.text);
       if (found) defects.leftovers.push(`${reason}: «${found[0]}» em «${snippet(text, 60)}»`);
     }

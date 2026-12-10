@@ -1,5 +1,5 @@
 /**
- * Campos que o Word anotado do cliente imprime (Draft Survey e MSC).
+ * Campos que o Word anotado do cliente imprime (Draft Survey, MSC e BQS v5).
  *
  * Vazios, eles sairiam no documento como "—" ou em branco — e o documento não
  * chegaria pronto ao editor. Aqui viram erro bloqueante na revisão dos dados;
@@ -140,6 +140,111 @@ const MSC_SLUDGE = [
   'retained_chief',
 ];
 
+/**
+ * BQS: o texto do Word anotado do cliente só existe a partir da v5
+ * (`templates/bqs.v5.*`). A v3/v4 têm texto próprio e ficam fora da trava.
+ */
+export const BQS_CLIENT_MODEL_VERSION = 5;
+
+export function hasBqsClientModel(spec: Pick<ReportSpec, 'report_type' | 'version'>): boolean {
+  return spec.report_type === 'bqs' && spec.version >= BQS_CLIENT_MODEL_VERSION;
+}
+
+/** Campos que o Word do BQS v5 sempre imprime (texto do cliente, capa e tabelas). */
+const BQS_ALWAYS = [
+  // Capa e contatos.
+  'report_reference',
+  'cover_vessel_name',
+  'vessel_flag',
+  'vessel_imo',
+  'cover_port',
+  'report_date',
+  'client',
+  'operator',
+  'surveyor',
+  'captain',
+  'cover_chief_engineer',
+  'supplier',
+  'barge_inspector',
+  // 1. Background e 2. Vessel's details.
+  'cargo',
+  'cargo_port',
+  'vessel_register_port',
+  'vessel_call_sign',
+  'vessel_type',
+  'vessel_delivered',
+  'vessel_loa',
+  // 3. e 4.1–4.4: navio na abertura.
+  'arrival_date',
+  'arrival_start',
+  'sounding_person',
+  'vessel_open_date',
+  'vessel_open_start',
+  'vessel_open_end',
+  'vessel_open_vac',
+  'vessel_open_air',
+  'vessel_logbook',
+  'cover_vessel_open_air',
+  'cover_logbook_difference',
+  'temperature_storage',
+  'temperature_service',
+  'temperature_settling',
+  'temperature_overflow',
+  'engine_room_temperature',
+  'sea_water_temperature',
+  'bunker_reference_temperature',
+  'specific_gravity',
+  // 4.5–4.8: barcaça na abertura.
+  'barge_open_date',
+  'barge_open_start',
+  'barge_open_end',
+  'barge_open_vac',
+  'barge_open_air',
+  'barge_flowmeter_calibration',
+  'barge_flowmeter_seal',
+  'barge_thermometer',
+  'barge_thermometer_seal',
+  'barge_thermometer_calibration',
+  'bdn_density_15',
+  'bdn_density_20',
+  // 5. Fechamento e 6. Final figures.
+  'vessel_close_date',
+  'vessel_close_start',
+  'vessel_close_end',
+  'vessel_close_vac',
+  'vessel_close_air',
+  'vessel_received',
+  'barge_close_date',
+  'barge_close_start',
+  'barge_close_end',
+  'barge_close_vac',
+  'barge_close_air',
+  'bdn_quantity',
+  'delivery_difference',
+  'delivery_difference_pct',
+  // Linha de calado acima de cada tabela de tanques.
+  ...['vessel_open', 'vessel_close', 'barge_open', 'barge_close'].flatMap((phase) =>
+    ['fore', 'aft', 'list', 'trim_corrected'].map((name) => `${phase}_${name}`),
+  ),
+];
+
+/**
+ * Condições do BQS v5 que decidem onde o "—" é legítimo (worker:
+ * `clientModelGate`). Sem o valor declarado pelo inspetor da barcaça (planilha
+ * antiga de oito tanques ou célula vazia), a declaração e a diferença saem "—".
+ * Sem a operação de carga (`Capa!C27`), a frase de rota sai com "—" no lugar
+ * de "load … bound to" / "discharge … loaded in".
+ */
+export function bqsClientModelConditions(data: Record<string, FieldValue>): string[] {
+  const conditions: string[] = [];
+  for (const phase of ['open', 'close'])
+    if (typeof data[`barge_${phase}_declared_air`] === 'number')
+      conditions.push(`barge_${phase}_declared`);
+  if (data['cargo_operation'] === 'load' || data['cargo_operation'] === 'discharge')
+    conditions.push('cargo_operation');
+  return conditions;
+}
+
 const blank = (value: FieldValue | undefined) =>
   value == null || (typeof value === 'string' && value.trim() === '');
 
@@ -180,6 +285,15 @@ export function clientModelRequiredFields(
       if (isMscAffirmative(data[`grade_${grade}_present`]))
         names.push(...MSC_GRADE.map((suffix) => `grade_${grade}${suffix}`));
     if (!isMscRobOnly(data)) names.push(...MSC_SLUDGE);
+    return names;
+  }
+  if (hasBqsClientModel(spec)) {
+    const names = [...BQS_ALWAYS];
+    // Com a declaração do inspetor, a diferença dela é impressa.
+    for (const condition of bqsClientModelConditions(data)) {
+      const phase = /^barge_(open|close)_declared$/.exec(condition)?.[1];
+      if (phase) names.push(`barge_${phase}_difference_air`);
+    }
     return names;
   }
   return [];
@@ -224,6 +338,17 @@ export function validateClientModelFields(
         "A seção 'Last attendances' entra no documento, mas o sistema ainda não lê os atendimentos anteriores: a tabela chega ao editor com '—' e precisa ser preenchida lá.",
       origin: 'validation',
     });
+  }
+  if (hasBqsClientModel(spec) && !bqsClientModelConditions(data).includes('cargo_operation')) {
+    const field = collectFields(spec, variant, data).find(([name]) => name === 'cargo_operation')?.[1];
+    if (field)
+      issues.push({
+        field: 'cargo_operation',
+        cell: field.cell,
+        level: 'warning',
+        message: `Operação de carga não informada em ${fieldSource(field, spec)}. A frase 'The MV … called … Port to … a cargo of …' chega ao editor com '—' no lugar de 'load … bound to' / 'discharge … loaded in' e precisa ser completada lá.`,
+        origin: 'validation',
+      });
   }
   return issues;
 }

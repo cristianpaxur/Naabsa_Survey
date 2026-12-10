@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import draftSurveySpec from '../../../../tests/fixtures/specs/draft_survey.v1.json';
 import mscSpec from '../../../../tests/fixtures/specs/msc.v1.json';
+import bqsV5Spec from '../../../../tests/fixtures/specs/bqs.v5.json';
 import { completeDraftSurveyData, completeMscData } from '../__fixtures__/client-model';
 
 // Base completa: o modelo do cliente exige os dados que imprime.
@@ -64,6 +65,7 @@ vi.mock('@/lib/supabase/server', () => ({
               : {
                   spec: state.type === 'draft_survey' ? { ...draftSurveySpec, photo_slots: [] }
                     : state.type === 'msc' ? { ...mscSpec, photo_slots: [{ id: 'vessel', label: 'Vessel' }] }
+                    : state.type === 'bqs_v5' ? { ...bqsV5Spec, photo_slots: [{ id: 'vessel', label: 'Vessel' }] }
                     : {
                       report_type: state.type,
                       photo_slots: [{ id: 'vessel', label: 'Vessel' }],
@@ -120,6 +122,15 @@ it('revalida os dados do Draft Survey ao tentar avançar direto pelas fotos', as
   expect(transition).toHaveBeenCalledWith(expect.anything(), 'r1', 'in_review', 'editing', 'u1', {
     expectedPhotoRevision: 7, expectedDataRevision: 3,
   });
+});
+it('BQS v5: dado que o modelo do cliente imprime, vazio, volta à revisão', async () => {
+  state.type = 'bqs_v5';
+  state.report.extracted_data = { cargo_operation: 'load' };
+  expect(await advance('r1')).toMatchObject({
+    error: expect.stringContaining('Volte à revisão dos dados. Campo'),
+  });
+  expect(transition).not.toHaveBeenCalled();
+  expect(enqueue).not.toHaveBeenCalled();
 });
 describe('returning from photo allocation to an existing MSC Word', () => {
   it('também sincroniza o BQS antes de reabrir o Word existente', async () => {

@@ -3,6 +3,7 @@
 import {
   resolveReportData,
   validateClientModelFields,
+  hasBqsClientModel,
   validateDraftSurveyIntermediate,
   type FieldValue,
   type PhotoSlot,
@@ -334,7 +335,11 @@ export async function advance(
 
   const spec = await loadSpec(supabase, report.spec_id);
   if (!spec) return { error: 'Spec não encontrado.' };
-  if (spec.report_type === 'draft_survey' || spec.report_type === 'msc') {
+  if (
+    spec.report_type === 'draft_survey' ||
+    spec.report_type === 'msc' ||
+    hasBqsClientModel(spec)
+  ) {
     const variant = report.variant ?? null;
     const extracted = await loadReportSourceData(
       reportId, report.spreadsheet_path, spec, variant, report.extracted_data,

@@ -168,6 +168,8 @@ principal.
   O texto fixo é copiado run a run, e só os trechos destacados viram campos.
 - [ ] T-025 Homologar no ambiente de destino e ativar a BQS v5. Esta tarefa
   substitui a T-021, porque a v5 usa a mesma extração da v4.
+- [x] T-026 Levar ao BQS v5 a trava do modelo do cliente antes do editor, como no
+  Draft Survey e no MSC (implementação 023). A v3 e a v4 ficam como estão.
 
 `scripts/build_bqs_template_v5.py` lê o Word anotado e confere o SHA-256
 `2d847bfe…2a9a87`. O script segue o código de cores do cliente:
@@ -217,3 +219,66 @@ Validação local:
 - Worker: 356 testes passaram com dois processos em paralelo. Na rodada
   totalmente paralela, testes de MSC e Draft não alterados falharam só por
   tempo-limite. Isolados, passaram.
+
+## Trava do modelo do cliente no BQS v5 — 10/12/2026
+
+O BQS v5 passa a ter a mesma conferência por relatório que o Draft Survey e o MSC
+(implementação 023). Antes, só havia o teste de fidelidade em desenvolvimento
+(`bqsV5Fidelity.test.ts`). Nada muda para a v3 ativa nem para a v4: a trava e a
+revisão só valem com o template na versão 5 ou maior.
+
+- **Revisão dos dados** (`client-model-fields.ts`, via `validate()` e o avanço das
+  fotos): na v5, campo que o Word imprime e está vazio é erro bloqueante, com a célula
+  de origem. A lista cobre o texto do cliente, a capa e os contatos, as linhas de calado
+  e as tabelas de densidade. Passam a ser exigidos, por exemplo, cliente, operador,
+  fornecedor, inspetor da barcaça, horário de término das sondagens, temperaturas da
+  praça de máquinas, as quatro linhas de calado, calibrações e lacres.
+- **"—" legítimo**, decidido por `bqsClientModelConditions`:
+  - sem a declaração do inspetor da barcaça (planilha antiga de oito tanques ou célula
+    vazia), declaração e diferença saem "—". A diferença só é exigida quando há
+    declaração;
+  - sem a operação de carga (`Capa!C27`), a frase de rota sai com "—" no lugar de
+    "load … bound to" / "discharge … loaded in". A revisão só avisa; a frase é completada
+    no editor;
+  - fluxômetro sem leitura continua "Out of order", sem bloqueio.
+- **Trava do Word montado** (`clientModelGate.ts`, no job `build_working_docx` e no
+  refresh de fotos): o oráculo `bqs.v5.model-text.json` é convertido para o formato
+  comum (`{campo}` vira `{*}`, texto normalizado). Os contatos entram depois da linha do
+  porto na capa. As áreas de foto ficam de fora: todas são opcionais e, vazias,
+  mostram "—". As notas vermelhas do Word do BQS ("(Vessel L84)", "Obs.:") contam como
+  resto de anotação. O job decide pela versão do template (`clientModelFor`), não só
+  pelo tipo. O oráculo passou a ser copiado na imagem do worker.
+- **Planilha real**: `tests/fixtures/planilhas/bqs/bqs.real.v4.xlsx` é a amostra
+  atualizada do cliente anonimizada por `scripts/build_bqs_real_fixture.mjs`. A
+  extração v5 é idêntica à da original, exceto pelos dez campos anonimizados.
+
+Validação local:
+
+- **Amostra como veio**: para na revisão (`barge_flowmeter_calibration`, `client`,
+  `operator`, `barge_thermometer_calibration`, `barge_thermometer_seal`) e na trava
+  ("Messrs. —", "Calibration date…: —", "Number – — / Calibration – —").
+  Completa, passa em descarga, em carga e sem declaração do inspetor. Com operação
+  desconhecida, passa com aviso.
+- **Campo a campo** (amostra completa, e sem declaração nos campos da barcaça):
+  nenhum campo passa na revisão e é recusado pela trava. A revisão é mais rígida em
+  16 campos que a spec já exige (contrato da extração v4) e o Word v5 não imprime:
+  `vessel_name`, `fuel_grade`, `survey_location`, `chief_engineer`,
+  `barge_delivered`, `survey_date` e os horários de reunião, chegada da barcaça,
+  abastecimento e desembarque do Time Log.
+- **Mutação revertida**: com "Total quantity supplied as per the vessel’s tanks"
+  trocada no `bqs.v5.clean.docx`, a trava recusou citando `#39`. Revertido pelo git
+  (SHA-256 `ac5345a0…` conferido), o mesmo teste passou. O teste automatizado repete a
+  prova com essa linha e com uma frase do parágrafo de embarque (`#14`).
+- O LOCARNO (planilha de 08/12, fora do repositório) para na revisão e na trava nos
+  mesmos três dados que a planilha não traz: termômetro do overflow, calibração do
+  fluxômetro e calibração do termômetro.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test` (core 317, db 39, web 276, worker 404 com
+  `--maxWorkers=2`), `pnpm test:golden` (8) e `pnpm check:specs` passam. O teste "a v5
+  lê a planilha exatamente como a v4" passou a separar a leitura (idêntica) das
+  exigências novas da revisão da v5.
+
+Decisões a confirmar com o cliente:
+
+- calibração e lacre do fluxômetro são exigidos mesmo com "Out of order";
+- linhas de calado, fornecedor e inspetor da barcaça passam a ser exigidos;
+- operação desconhecida segue para o editor com "—" na frase de rota, em vez de bloquear.
