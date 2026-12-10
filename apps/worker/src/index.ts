@@ -53,6 +53,7 @@ import {
 } from './jobs/renderSheets';
 import { closeBrowser } from './lib/browser';
 import { auditJobFailure } from './lib/deadLetter';
+import { ClientModelGateError } from './lib/clientModelGate';
 import {
   retentionPurge,
   RETENTION_PURGE_QUEUE,
@@ -199,7 +200,11 @@ async function registerJobs(): Promise<void> {
           console.error(`[worker][build_working_docx] erro no job ${job.id}:`, err);
           // Última tentativa: audita (014/RF-001) — o editor sai do polling e
           // mostra o motivo com "Tentar de novo" (re-enfileira). Não relança.
-          if (job.retryCount >= job.retryLimit) {
+          // A trava do modelo do cliente é determinística: repetir não muda.
+          if (
+            job.retryCount >= job.retryLimit ||
+            err instanceof ClientModelGateError
+          ) {
             await auditJobFailure('build_working_docx', job.data.reportId, err, job.id);
           } else {
             throw err; // pg-boss faz retry

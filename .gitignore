@@ -52,7 +52,9 @@ templates/
 !templates/
 templates/*
 !templates/draft_survey.clean.docx
+!templates/draft_survey.model-text.json
 !templates/msc.clean.docx
+!templates/msc.model-text.json
 !templates/bqs.clean.docx
 !templates/bqs.v3.clean.docx
 !templates/bqs.v4.clean.docx

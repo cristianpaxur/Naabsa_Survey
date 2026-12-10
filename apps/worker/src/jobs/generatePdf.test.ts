@@ -484,9 +484,14 @@ describe('MSC — dados efetivos entregues ao builder real (RF-007)', () => {
     ) as ReportSpec;
     const frozenSpec = JSON.stringify(spec);
     const extracted = runExtraction(workbook, spec);
-    expect(extracted.issues.filter((issue) => issue.level === 'error')).toEqual(
-      [],
-    );
+    // Aqui importa o dado entregue ao builder; a cobrança, na revisão, do que
+    // o modelo do cliente imprime está em clientModelGate.test.ts.
+    expect(
+      extracted.issues.filter(
+        (issue) =>
+          issue.level === 'error' && !issue.message.includes('modelo do cliente imprime'),
+      ),
+    ).toEqual([]);
     for (const key of options.missingExtractedFields ?? []) {
       delete extracted.data[key];
       delete extracted.numberFormats[key];

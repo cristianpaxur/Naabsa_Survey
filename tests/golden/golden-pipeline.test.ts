@@ -174,7 +174,7 @@ describe('Golden DOCX — planilhas reais e builders atuais', () => {
     );
     const text = paragraphs(zip).join('\n');
     expect(text).not.toContain('Intermediate');
-    expect(text).toContain('4.1. Draft Readings');
+    expect(text).toContain('4.1. Draft readings');
     expect(text).toContain('3.6. Photographic Report');
     expect(text).toContain('4.6. Photographic Report');
     expect(zip.file('word/document.xml')!.asText()).not.toContain(
@@ -202,7 +202,9 @@ describe('Golden DOCX — planilhas reais e builders atuais', () => {
     workbook.removeWorksheet('DS INTERMEDIATE');
 
     const result = runExtraction(workbook, spec, 'loading');
-    expect(result.issues).toHaveLength(0);
+    // Sem fase intermediária, nada dela é cobrado; só o que a planilha real deixa
+    // em branco e a capa do modelo do cliente imprime.
+    expect(result.issues.map((issue) => issue.field)).toEqual(['client', 'operator']);
     expect(result.data['intermediate_date']).toBeNull();
 
     const zip = new PizZip(
@@ -218,7 +220,7 @@ describe('Golden DOCX — planilhas reais e builders atuais', () => {
     const xml = zip.file('word/document.xml')!.asText();
     const text = paragraphs(zip).join('\n');
     expect(text).not.toContain('Intermediate');
-    expect(text).toContain('4.1. Draft Readings');
+    expect(text).toContain('4.1. Draft readings');
     expect(text).toContain('4.6. Photographic Report');
     expect(xml).not.toContain('w:name="s4"');
   });

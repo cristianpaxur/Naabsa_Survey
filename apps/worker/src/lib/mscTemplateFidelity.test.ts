@@ -1,8 +1,20 @@
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import ExcelJS from 'exceljs';
 import PizZip from 'pizzip';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { buildReportDocxMsc, type DocxInputMsc } from './buildDocxMsc';
+import { runExtraction, validateSpec, type FieldValue } from '@naabsa/core';
+import {
+  buildReportDocxMsc,
+  type DocxInputMsc,
+  type TimeLogRow,
+} from './buildDocxMsc';
+import {
+  documentParagraphs,
+  missingModelParagraphs,
+  type ModelParagraph,
+} from './modelTextFidelity';
 
 const templatePath = new URL(
   '../../../../templates/msc.clean.docx',
@@ -436,5 +448,134 @@ describe('MSC — fidelity to the revised Word template', () => {
     expect(rows.slice(1).map(textOf)).toEqual(
       timeLogRows.map((row) => `${row.event}30/09/202612:34X13:45`),
     );
+  });
+});
+
+/**
+ * Texto fixo do Word anotado do cliente. `templates/msc.model-text.json` é
+ * gerado por `scripts/build_msc_model_text.py` a partir do Word (hash
+ * conferido): cada parágrafo é o texto do cliente, com `{*}` onde entra um
+ * dado. Todo parágrafo precisa aparecer, inteiro e na ordem, no documento
+ * gerado com a planilha real; qualquer frase fixa alterada quebra o teste.
+ */
+const MSC_SOURCE_SHA256 =
+  '837c43da11ec830b2d11d26c5a2c2b533c8a7d7a05fc2e5b264a9a933fe7fcd0';
+const repository = new URL('../../../../', import.meta.url);
+
+async function mscModelText(): Promise<{
+  source_sha256: string;
+  paragraphs: ModelParagraph[];
+}> {
+  return JSON.parse(
+    await readFile(new URL('templates/msc.model-text.json', repository), 'utf8'),
+  );
+}
+
+/** Planilha real do MSC, extraída como no pipeline; `data` liga ou desliga os opcionais. */
+async function mscFixtureInput(
+  data: Record<string, FieldValue>,
+): Promise<DocxInputMsc> {
+  const spec = validateSpec(
+    JSON.parse(
+      await readFile(
+        new URL('tests/fixtures/specs/msc.v1.json', repository),
+        'utf8',
+      ),
+    ),
+  );
+  if (!spec.valid) throw new Error('spec msc.v1 inválido');
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.readFile(
+    fileURLToPath(
+      new URL('tests/fixtures/planilhas/msc/msc.real.v1.xlsx', repository),
+    ),
+  );
+  const extraction = runExtraction(workbook, spec.spec, null);
+  // A planilha de exemplo deixa "surveyed by" em branco; a revisão o exige
+  // (o modelo o imprime) — ver clientModelGate.test.ts.
+  expect(extraction.issues.map((issue) => `${issue.level}:${issue.field}`)).toEqual([
+    'error:surveyed_by',
+  ]);
+  const sheet = workbook.getWorksheet('Time Log')!;
+  const cell = (row: number, column: number) => {
+    const raw = sheet.getCell(row, column).value;
+    const value =
+      raw && typeof raw === 'object' && 'result' in raw ? raw.result : raw;
+    return value instanceof Date
+      ? value.toISOString().slice(column === 6 ? 0 : 11, column === 6 ? 10 : 16)
+      : value == null
+        ? null
+        : String(value).trim();
+  };
+  const timeLogRows: TimeLogRow[] = Array.from({ length: 12 }, (_, i) => ({
+    event: cell(i + 5, 2) ?? '',
+    date: cell(i + 5, 6),
+    start: cell(i + 5, 7),
+    flag: cell(i + 5, 8),
+    end: cell(i + 5, 9),
+  }));
+  return {
+    data: { ...extraction.data, ...data },
+    numberFormats: extraction.numberFormats,
+    logo: null,
+    photos: {},
+    timeLogRows,
+  };
+}
+
+const ALL_OPTIONAL = {
+  appointed_service: 'ROB + Sludge Disposal',
+  last_attendance: 'Yes',
+  grade_1_present: 'YES',
+  grade_2_present: 'YES',
+  grade_3_present: 'YES',
+  grade_4_present: 'YES',
+  logbook_updated: 'Yes',
+  vrs_updated: 'Yes',
+};
+
+describe('MSC — texto do Word anotado do cliente', () => {
+  it('o oráculo vem do Word do cliente usado pelo template', async () => {
+    const model = await mscModelText();
+    expect(model.source_sha256).toBe(MSC_SOURCE_SHA256);
+    expect(
+      await readFile(new URL('templates/msc.artifact.md', repository), 'utf8'),
+    ).toContain(`"source_sha256": "${MSC_SOURCE_SHA256}"`);
+    expect(model.paragraphs.length).toBeGreaterThan(150);
+  });
+
+  it('o documento gerado com a planilha real traz cada parágrafo do modelo, na ordem', async () => {
+    const model = await mscModelText();
+    const document = documentParagraphs(
+      await buildReportDocxMsc(await mscFixtureInput(ALL_OPTIONAL)),
+    );
+    expect(missingModelParagraphs(document, model.paragraphs)).toEqual([]);
+  });
+
+  it('sem os opcionais, o restante do modelo continua literal e na ordem', async () => {
+    const model = await mscModelText();
+    const document = documentParagraphs(
+      await buildReportDocxMsc(
+        await mscFixtureInput({
+          appointed_service: 'ROB Survey',
+          last_attendance: 'No',
+          grade_1_present: 'NO',
+          grade_2_present: 'NO',
+          grade_3_present: 'NO',
+          grade_4_present: 'NO',
+          logbook_updated: 'No',
+          vrs_updated: 'No',
+        }),
+      ),
+    );
+    expect(
+      missingModelParagraphs(
+        document,
+        model.paragraphs.filter((paragraph) => !paragraph.when),
+      ),
+    ).toEqual([]);
+    const text = document.map((paragraph) => paragraph.text).join('\n');
+    expect(text).not.toContain('Follow-up the sludge disposal');
+    expect(text).not.toContain('Last attendences');
   });
 });

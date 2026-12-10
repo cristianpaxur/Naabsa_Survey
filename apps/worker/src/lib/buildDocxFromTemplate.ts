@@ -519,6 +519,28 @@ function partyNames(rows: string[][]): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Condições do modelo do cliente neste relatório (`when` do oráculo
+ * `templates/draft_survey.model-text.json`): fase intermediária e partes
+ * atuantes com linha de figuras (no máximo três, como em `figureLines`).
+ */
+export function draftSurveyModelConditions(
+  input: Pick<DocxInput, 'data' | 'acting'>,
+): string[] {
+  const parties = (rows: string[][] | undefined) =>
+    (rows ?? []).slice(1, 4).filter((row) => String(row[0] ?? '').trim()).length;
+  const conditions: string[] = [];
+  const intermediate = hasDraftSurveyIntermediate(input.data);
+  if (intermediate) {
+    conditions.push('intermediate');
+    for (let i = 1; i <= parties(input.acting.intermediate); i++)
+      conditions.push(`intermediate_party_${i}`);
+  }
+  for (let i = 1; i <= parties(input.acting.final); i++)
+    conditions.push(`final_party_${i}`);
+  return conditions;
+}
+
 function partiesSuffix(rows: string[][]): string {
   const parties = partyNames(rows).map((name) => name.toLowerCase());
   return parties.length ? `, ${parties.join(', ')}` : '';
@@ -642,7 +664,8 @@ function makeTemplateData(input: DocxInput): Record<string, unknown> {
     const endTime = data[`${phase}_end`];
     const date = formatDraftSurveyDate(value(phaseDate));
     const endTimeSuffix = formatDraftSurveyEndTimeSuffix(phaseDate, startTime, endTime);
-    const participants = `jointly with ship's command${partiesSuffix(acting)} and the undersigned surveyor`;
+    // Apóstrofo tipográfico como no Word do cliente (draftSurveyFidelity.test.ts).
+    const participants = `jointly with ship’s command${partiesSuffix(acting)} and the undersigned surveyor`;
 
     if (phase === 'initial') {
       return `The initial Draft Survey was carried out on ${date}, upon berthing at ${value(data['terminal'])} Terminal, shed ${value(data['shed'])} from ${value(startTime)}h up to ${value(endTime)}h${endTimeSuffix} ${participants}.`;
@@ -668,7 +691,10 @@ function makeTemplateData(input: DocxInput): Record<string, unknown> {
     register_port: value(data['register_port']),
     call_sign: value(data['call_sign']),
     vessel_type: value(data['vessel_type']),
-    delivered: numericField('delivered') || (typeof data['delivered'] === 'string' ? data['delivered'] : ''),
+    // Sem valor sai "—", como os demais dados da tabela (a trava o acusa).
+    delivered:
+      numericField('delivered') ||
+      (typeof data['delivered'] === 'string' && data['delivered'].trim() ? data['delivered'] : '—'),
     loa: numericField('loa', 2),
     lbp: numericField('lbp', 2),
     depth_moulded: numericField('depth_moulded', 2),

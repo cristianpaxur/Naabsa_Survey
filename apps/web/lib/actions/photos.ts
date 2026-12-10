@@ -2,6 +2,7 @@
 
 import {
   resolveReportData,
+  validateClientModelFields,
   validateDraftSurveyIntermediate,
   type FieldValue,
   type PhotoSlot,
@@ -333,7 +334,7 @@ export async function advance(
 
   const spec = await loadSpec(supabase, report.spec_id);
   if (!spec) return { error: 'Spec não encontrado.' };
-  if (spec.report_type === 'draft_survey') {
+  if (spec.report_type === 'draft_survey' || spec.report_type === 'msc') {
     const variant = report.variant ?? null;
     const extracted = await loadReportSourceData(
       reportId, report.spreadsheet_path, spec, variant, report.extracted_data,
@@ -341,7 +342,11 @@ export async function advance(
     const data = resolveReportData(
       spec, variant, extracted, report.operator_overrides ?? {},
     );
-    const [issue] = validateDraftSurveyIntermediate(data, spec, variant);
+    // O Word só segue para o editor com os dados que o modelo do cliente imprime.
+    const [issue] = [
+      ...validateDraftSurveyIntermediate(data, spec, variant),
+      ...validateClientModelFields(data, spec, variant),
+    ].filter((candidate) => candidate.level === 'error');
     if (issue) return { error: `Volte à revisão dos dados. ${issue.message}` };
   }
   const slots = spec.photo_slots ?? [];

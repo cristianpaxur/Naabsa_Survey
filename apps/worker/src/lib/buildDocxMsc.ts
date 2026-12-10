@@ -9,6 +9,8 @@ import { numberPagesAfterContents } from '@naabsa/core/docx-page-numbering';
 import sharp from 'sharp';
 import {
   formatNumberWithDecimals,
+  isMscAffirmative,
+  isMscRobOnly,
   type FieldValue,
   type NumberFormatMap,
 } from '@naabsa/core';
@@ -84,10 +86,7 @@ const children = (node: XmlNode, tag?: string): XmlNode[] =>
 const remove = (node: XmlNode) => node.parentNode?.removeChild(node);
 const value = (raw: FieldValue | undefined, fallback = '—'): string =>
   raw == null || raw === '' ? fallback : String(raw);
-const affirmative = (raw: FieldValue | undefined) =>
-  raw === true ||
-  (typeof raw === 'string' &&
-    /^(yes|y|sim|true|x|updated|attached)$/i.test(raw.trim()));
+const affirmative = isMscAffirmative;
 const MONTHS = [
   'January',
   'February',
@@ -568,6 +567,25 @@ function fillTimeLog(doc: XmlDocument, input: DocxInputMsc): void {
     table.appendChild(clone);
   }
 }
+/**
+ * Campos que saem "—" (não se aplica) no serviço só de ROB. O oráculo
+ * `templates/msc.model-text.json` marca esses parágrafos com
+ * `blank_unless: "sludge"` (scripts/build_msc_model_text.py repete a regra).
+ */
+export const MSC_ROB_ONLY_BLANK =
+  /^(sludge_|retained_|consumption_chief$|consumption_surveyor$)/;
+/**
+ * Condições do modelo do cliente neste relatório (`when` do oráculo MSC),
+ * as mesmas de `optionalSections` e da frase de atualização de registros.
+ */
+export function mscModelConditions(data: Record<string, FieldValue>): string[] {
+  const conditions: string[] = [];
+  if (affirmative(data['last_attendance'])) conditions.push('last_attendance');
+  if (!isMscRobOnly(data)) conditions.push('sludge');
+  if (affirmative(data['logbook_updated']) || affirmative(data['vrs_updated']))
+    conditions.push('records_updated');
+  return conditions;
+}
 function optionalSections(doc: XmlDocument, input: DocxInputMsc): void {
   if (!affirmative(input.data['last_attendance'])) {
     const start = ancestor(bookmark(doc, 's3_8'), 'w:p'),
@@ -583,10 +601,7 @@ function optionalSections(doc: XmlDocument, input: DocxInputMsc): void {
     );
     if (toc) remove(ancestor(toc, 'w:p'));
   }
-  const robOnly =
-    /\brob\b/i.test(value(input.data['appointed_service'], '')) &&
-    !/sludge/i.test(value(input.data['appointed_service'], ''));
-  if (robOnly) {
+  if (isMscRobOnly(input.data)) {
     for (const paragraph of all(doc, 'w:p')) {
       const text = all(paragraph, 'w:t')
         .map((node) => node.textContent ?? '')
@@ -972,17 +987,9 @@ export async function buildReportDocxMsc(input: DocxInputMsc): Promise<Buffer> {
   property(doc, beforeContents, 'w:pPr', 'w:keepNext');
   await fillImages(doc, zip, input);
   const values = templateData(input);
-  if (
-    /\brob\b/i.test(value(input.data['appointed_service'], '')) &&
-    !/sludge/i.test(value(input.data['appointed_service'], ''))
-  ) {
+  if (isMscRobOnly(input.data)) {
     for (const field of Object.keys(values))
-      if (
-        /^(sludge_|retained_|consumption_chief$|consumption_surveyor$)/.test(
-          field,
-        )
-      )
-        values[field] = '—';
+      if (MSC_ROB_ONLY_BLANK.test(field)) values[field] = '—';
   }
   const timeLogTexts = new Set(
     all(ancestor(bookmark(doc, 'msc_time_log'), 'w:tbl'), 'w:t'),

@@ -7,6 +7,7 @@ import { runExtraction } from './pipeline';
 import { validateSpec } from '../spec-schema/validateSpec';
 import { validate } from './validate';
 import { resolveFieldValue } from '../resolveFieldValue';
+import type { FieldValue } from '../types';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, '../../../../tests/fixtures');
@@ -147,9 +148,13 @@ describe('MSC — contrato da planilha SABRINA', () => {
     );
   });
 
-  it('extrai as seções que alimentam o relatório sem erros', () => {
+  it('extrai as seções que alimentam o relatório; só "surveyed by" falta', () => {
     const { data, issues } = runExtraction(workbook, spec.spec);
-    expect(issues.filter((issue) => issue.level === 'error')).toEqual([]);
+    // A planilha real deixa "surveyed by" em branco e o modelo do cliente o
+    // imprime ("The soundings were performed by …"): a revisão o exige.
+    expect(
+      issues.filter((issue) => issue.level === 'error').map((issue) => issue.field),
+    ).toEqual(['surveyed_by']);
     expect(data.vessel_name).toBeTruthy();
     expect(data.loa).not.toBeNull();
     expect(data.lbp).not.toBeNull();
@@ -204,7 +209,7 @@ describe('MSC — contrato da planilha SABRINA', () => {
         expect.objectContaining({
           field,
           cell,
-          level: 'warning',
+          level: 'error',
           origin: 'validation',
         }),
       ]);
@@ -215,11 +220,18 @@ describe('MSC — contrato da planilha SABRINA', () => {
   );
 });
 
-describe('MSC — pendências dos campos de viagem e purificadores (RF-007)', () => {
+describe('MSC — viagem e purificadores que o modelo do cliente imprime (RF-007)', () => {
+  // A planilha real deixa "surveyed by" em branco; aqui ele vem preenchido
+  // para isolar os campos de viagem e purificadores.
+  const complete = (): Record<string, FieldValue> => ({
+    ...runExtraction(workbook, spec.spec).data,
+    surveyed_by: '2nd Engineer',
+  });
+
   it.each([null, undefined, '', ' \t\n '])(
     'informa origem e preenchimento quando o valor efetivo está ausente: %j',
     (value) => {
-      const data = { ...runExtraction(workbook, spec.spec).data };
+      const data = { ...complete() };
       for (const [field] of videoSources) {
         if (value === undefined) delete data[field];
         else data[field] = value;
@@ -234,7 +246,7 @@ describe('MSC — pendências dos campos de viagem e purificadores (RF-007)', ()
           expect.objectContaining({
             field,
             cell,
-            level: 'warning',
+            level: 'error',
             origin: 'validation',
           }),
         ]);
@@ -247,7 +259,7 @@ describe('MSC — pendências dos campos de viagem e purificadores (RF-007)', ()
           expect(fieldIssues[0]!.message).toContain('Sludge!H29:H40');
           expect(fieldIssues[0]!.message).toContain('coluna K');
         }
-        expect(fieldIssues[0]!.message).toMatch(/Confira.*preencha/);
+        expect(fieldIssues[0]!.message).toMatch(/modelo do cliente.*preencha a célula de origem/);
       }
       expect(data).not.toMatchObject(expectedVideoFields);
     },
@@ -257,7 +269,7 @@ describe('MSC — pendências dos campos de viagem e purificadores (RF-007)', ()
     'remove a pendência de %s após resolver um override válido',
     (field) => {
       const extracted = {
-        ...runExtraction(workbook, spec.spec).data,
+        ...complete(),
         [field]: null,
       };
       expect(
@@ -290,7 +302,7 @@ describe('MSC — pendências dos campos de viagem e purificadores (RF-007)', ()
       const requiredSpec = structuredClone(spec.spec);
       requiredSpec.source.common.fields[field]!.required = true;
       const data = {
-        ...runExtraction(workbook, spec.spec).data,
+        ...complete(),
         [field]: null,
       };
 
@@ -312,26 +324,31 @@ describe('MSC — pendências dos campos de viagem e purificadores (RF-007)', ()
   it('preserva o comportamento de campos opcionais fora do MSC', () => {
     const otherSpec = structuredClone(spec.spec);
     otherSpec.report_type = 'draft_survey';
-    const data = { ...runExtraction(workbook, spec.spec).data };
+    const data = { ...complete() };
     for (const [field] of videoSources) data[field] = null;
 
     expect(validate(data, otherSpec, null)).toEqual([]);
   });
 
-  it('não transforma outros campos opcionais do MSC em pendências', () => {
-    const data = {
-      ...runExtraction(workbook, spec.spec).data,
-      temp_engine_room: null,
-    };
+  it('campo opcional que o modelo não imprime não vira pendência', () => {
+    const data = { ...complete(), owner: null, berthing_time: null };
 
     expect(validate(data, spec.spec, null)).toEqual([]);
+  });
+
+  it('campo opcional que o modelo imprime bloqueia a revisão', () => {
+    const data = { ...complete(), temp_engine_room: null };
+
+    expect(validate(data, spec.spec, null)).toEqual([
+      expect.objectContaining({ field: 'temp_engine_room', level: 'error' }),
+    ]);
   });
 
   it('usa a aba padrão quando o campo não define uma aba própria', () => {
     const singleSheetSpec = structuredClone(spec.spec);
     singleSheetSpec.source.sheet = 'Summary';
     delete singleSheetSpec.source.common.fields['voy']!.sheet;
-    const data = { ...runExtraction(workbook, spec.spec).data, voy: null };
+    const data = { ...complete(), voy: null };
 
     const issues = validate(data, singleSheetSpec, null).filter(
       (issue) => issue.field === 'voy',
@@ -344,7 +361,7 @@ describe('MSC — pendências dos campos de viagem e purificadores (RF-007)', ()
   it('não inventa pendências para campos que não existem no spec congelado', () => {
     const historicalSpec = structuredClone(spec.spec);
     delete historicalSpec.source.common.fields['voy'];
-    const data = { ...runExtraction(workbook, spec.spec).data, voy: null };
+    const data = { ...complete(), voy: null };
 
     expect(validate(data, historicalSpec, null)).toEqual([]);
   });

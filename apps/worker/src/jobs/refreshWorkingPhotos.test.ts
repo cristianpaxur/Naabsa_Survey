@@ -35,6 +35,11 @@ vi.mock('../lib/buildDocxMsc', () => ({
   replaceMscPhotoSections: (...args: unknown[]) => replace(...(args as [])),
   updateMscTocPages: (docx: Buffer) => docx,
 }));
+const gate = vi.hoisted(() => vi.fn());
+vi.mock('../lib/clientModelGate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/clientModelGate')>()),
+  assertClientModelDocument: (...args: unknown[]) => gate(...args),
+}));
 vi.mock('../lib/mscPagination', () => ({
   fitMscCoverContacts: async (docx: Buffer) => ({
     docx,
@@ -148,6 +153,17 @@ describe('MSC photo refresh with optimistic publication', () => {
     expect(state.row.working_docx_revision).toBe(5);
     expect(state.row.status).toBe('in_review');
     expect(state.events.at(-1)?.action).toBe('photos_docx_synced');
+    expect(gate).toHaveBeenCalledWith(Buffer.from('FRESH PHOTOS'), 'msc', []);
+  });
+  it('retains the saved Word when the refreshed document fails the client model gate', async () => {
+    gate.mockImplementationOnce(() => {
+      throw new Error('O documento não foi aberto no editor porque não confere com o modelo do cliente.');
+    });
+    await expect(buildWorkingDocx(payload())).rejects.toThrow('modelo do cliente');
+    expect(replace).not.toHaveBeenCalled();
+    expect(state.row.working_docx_path).toBe('original.docx');
+    expect(state.objects.size).toBe(1);
+    expect(state.events.at(-1)?.action).toBe('photos_docx_sync_failed');
   });
   it.each(['document', 'photos', 'session'])(
     'does not replace a concurrent %s change',

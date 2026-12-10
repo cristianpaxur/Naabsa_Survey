@@ -57,7 +57,11 @@ describe('CA-007b — extração limpa da planilha real Draft Survey', () => {
 
   it('variante resolve de Capa!L4 (loading ou discharge)', () => {
     const { data, issues, tables } = runExtraction(workbook, spec.spec);
-    const errors = issues.filter((i) => i.level === 'error');
+    // A planilha real deixa cliente e operador em branco; o modelo do cliente
+    // os imprime na capa, então a revisão os exige.
+    const errors = issues.filter(
+      (i) => i.level === 'error' && i.field !== 'client' && i.field !== 'operator',
+    );
     if (errors.length > 0) {
       // Log detalhado para debugging
       console.warn('Issues de erro encontradas:');
@@ -109,7 +113,9 @@ describe('CA-007b — extração limpa da planilha real Draft Survey', () => {
     expect(result.data.int_fig_naabsa).toBeNull();
     expect(result.tables).not.toHaveProperty('int_draft_marks');
     expect(result.tables).toHaveProperty('fin_draft_marks');
-    expect(result.issues).toHaveLength(0);
+    // Sem fase intermediária, nada dela é cobrado; só o que a planilha real
+    // deixa em branco e a capa do modelo imprime.
+    expect(result.issues.map((issue) => issue.field)).toEqual(['client', 'operator']);
   });
 
   it('bloqueia data fora da sequência e calados zerados quando O19 tem carga', async () => {

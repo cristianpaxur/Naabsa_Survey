@@ -222,15 +222,15 @@ def build_document_xml(xml: bytes) -> bytes:
     remove_paragraph(paragraphs[43])
     toc_labels = {
         41: ("Background", "{toc_s1}"), 42: ("Ship’s Particulars", "{toc_s2}"),
-        44: ("Initial", "{toc_s3}"), 45: ("3.1. Draft Readings", "{toc_s3_1}"),
+        44: ("Initial", "{toc_s3}"), 45: ("3.1. Draft readings", "{toc_s3_1}"),
         46: ("3.2. Sea water density", "{toc_s3_2}"),
         47: ("3.3. Ballast water and fresh water", "{toc_s3_3}"),
         48: ("3.4. Fuel R.O.B.", "{toc_s3_4}"), 49: ("3.5. Initial Draft details", "{toc_s3_5}"),
-        50: ("Intermediate", "{toc_s4}"), 51: ("4.1. Draft Readings", "{toc_s4_1}"),
+        50: ("Intermediate", "{toc_s4}"), 51: ("4.1. Draft readings", "{toc_s4_1}"),
         52: ("4.2. Sea water density", "{toc_s4_2}"),
         53: ("4.3. Ballast water and fresh water", "{toc_s4_3}"),
-        54: ("4.4. Fuel R.O.B.", "{toc_s4_4}"), 55: ("4.5. Intermediate Draft Details", "{toc_s4_5}"),
-        56: ("Final", "{toc_s5}"), 57: ("{final_no}.1. Draft Readings", "{toc_s5_1}"),
+        54: ("4.4. Fuel R.O.B.", "{toc_s4_4}"), 55: ("4.5. Intermediate Draft details", "{toc_s4_5}"),
+        56: ("Final", "{toc_s5}"), 57: ("{final_no}.1. Draft readings", "{toc_s5_1}"),
         58: ("{final_no}.2. Sea water density", "{toc_s5_2}"),
         59: ("{final_no}.3. Ballast water and fresh water", "{toc_s5_3}"),
         60: ("{final_no}.4. Fuel R.O.B.", "{toc_s5_4}"), 61: ("{final_no}.5. Final Draft details", "{toc_s5_5}"),
@@ -316,10 +316,9 @@ def build_document_xml(xml: bytes) -> bytes:
     for index, value in table_values.items():
         set_paragraph(paragraphs[index], [(value, "highlight")])
 
-    # Final explanatory text is normalized to the approved wording used by the app.
-    set_paragraph(paragraphs[275], [("Sea water density: ", "bold"), ("A seawater sample was collected in way of the midship draft mark, on the sea side. The vessel's hydrometer was considered the official instrument for all readings.", "normal")])
-    remove_paragraph(paragraphs[276])
-    set_paragraph(paragraphs[278], [("Ballast water and fresh water: ", "bold"), ("All ballast water tanks were gauged individually, and the volumes were calculated by applying the applicable trim and list corrections. The fresh water quantity was provided by the Chief Officer", "normal")])
+    # Final phase "Sea water density" (275-276) and "Ballast water and fresh
+    # water" (278) keep the client's own Final wording, untouched. Until
+    # 2026-12-09 they were overwritten with the Initial text.
 
     # Replace the three original calculation-sheet drawings in their exact frames.
     drawing_paragraphs: list[etree._Element] = []
