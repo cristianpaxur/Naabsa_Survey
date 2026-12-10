@@ -314,6 +314,27 @@ export function CollaboraEditor({
               >
                 Tentar de novo
               </button>
+              {buildFailed && !readOnly && (
+                // A montagem recusada (ex.: dado que o modelo do cliente exige)
+                // só se resolve corrigindo os dados: volta à revisão.
+                <button
+                  disabled={returningToPhotos}
+                  onClick={() => {
+                    setReturningToPhotos(true);
+                    void returnToPhotos(reportId).then((result) => {
+                      if ('error' in result) {
+                        setError(result.error);
+                        setReturningToPhotos(false);
+                        return;
+                      }
+                      router.push(`/reports/${reportId}/review`);
+                    });
+                  }}
+                  style={{ marginLeft: 8, textDecoration: 'underline', background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+                >
+                  {returningToPhotos ? 'Voltando…' : 'Voltar à revisão dos dados'}
+                </button>
+              )}
             </div>
           ) : (
             <div className="ed-preview__placeholder">

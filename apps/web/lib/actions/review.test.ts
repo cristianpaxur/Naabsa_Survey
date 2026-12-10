@@ -3,6 +3,14 @@ import ExcelJS from 'exceljs';
 import { confirmData, getReviewStatus, setOverride, retryAiReview } from './review';
 import bqsSpec from '../../../../tests/fixtures/specs/bqs.v4.json';
 import draftSurveySpec from '../../../../tests/fixtures/specs/draft_survey.v1.json';
+import {
+  completeDraftSurveyData,
+  completeDraftSurveyDataWithoutIntermediate,
+} from '../__fixtures__/client-model';
+
+// Base completa: o modelo do cliente exige os dados que imprime.
+const draftComplete = await completeDraftSurveyData();
+const draftWithoutIntermediate = await completeDraftSurveyDataWithoutIntermediate();
 
 const memory = vi.hoisted(() => ({ user: true, row: {} as Record<string, any>, concurrent: false }));
 const request = vi.hoisted(() => vi.fn(async () => {}));
@@ -94,6 +102,7 @@ describe('revisão integrada nas server actions', () => {
     memory.row.report_specs.spec = draftSurveySpec;
     memory.row.spreadsheet_path = 'r1/spreadsheet.xlsx';
     memory.row.extracted_data = {
+      ...draftWithoutIntermediate,
       vessel_name: 'MV Alpha', port: 'Santos', cargo: 'Grãos',
       initial_date: '2026-07-28', intermediate_date: '2026-07-27', final_date: '2026-07-30',
       int_fig_naabsa: 60000,
@@ -124,6 +133,7 @@ describe('revisão integrada nas server actions', () => {
     Object.assign(spec.source.common.fields.final_start, { sheet: 'Capa', cell: 'M9' });
     Object.assign(spec.source.common.fields.final_end, { sheet: 'Capa', cell: 'N9' });
     const extracted = {
+      ...draftWithoutIntermediate,
       vessel_name: 'MV Alpha', port: 'Santos', cargo: 'Grãos',
       initial_date: '2026-11-01', final_date: '2026-11-03',
       initial_start: null, initial_end: '08:50', final_start: null, final_end: '16:00',
@@ -145,7 +155,12 @@ describe('revisão integrada nas server actions', () => {
     ];
     memory.row.ai_review = { status: 'done', ...(hasSnapshot ? { data: extracted } : {}) };
 
-    expect(await getReviewStatus('r1')).toMatchObject({ issues: [finalWarning] });
+    // O aviso da IA sobre o início final vazio sai; a validação cobra o campo,
+    // que o modelo do cliente imprime ("from … up to …").
+    expect(await getReviewStatus('r1')).toMatchObject({ issues: [
+      expect.objectContaining({ field: 'final_start', cell: 'M9', level: 'error', origin: 'validation' }),
+      finalWarning,
+    ] });
     expect(await setOverride('r1', 'initial_end', null)).toMatchObject({
       savedField: { value: '10:00', isOverride: false },
     });
@@ -168,6 +183,7 @@ describe('revisão integrada nas server actions', () => {
   it('bloqueia cronologia inválida com carga intermediária mesmo com a IA desativada', async () => {
     memory.row.report_specs.spec = draftSurveySpec;
     memory.row.extracted_data = {
+      ...draftComplete,
       vessel_name: 'MV Alpha', port: 'Santos', cargo: 'Grãos',
       initial_date: '2026-07-28', intermediate_date: '2026-07-27', final_date: '2026-07-30',
       intermediate_cargo_quantity: 60000,

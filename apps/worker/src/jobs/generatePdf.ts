@@ -37,6 +37,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { getServiceClient } from '../lib/supabase';
 import { buildReportDocx, type DocxInput } from '../lib/buildDocx';
+import { draftSurveyModelConditions } from '../lib/buildDocxFromTemplate';
 import type { DocxInputMsc, TimeLogRow } from '../lib/buildDocxMsc';
 import {
   BQS_PHOTO_SLOTS,
@@ -259,6 +260,8 @@ export interface BuiltWorkingDocx {
   docx: Buffer;
   data: Record<string, FieldValue>;
   variant: 'loading' | 'discharge' | null;
+  /** Condições do modelo do cliente (Draft Survey e MSC) para `clientModelGate`. */
+  modelConditions?: string[];
 }
 export async function buildWorkingDocx(
   svc: ReturnType<typeof getServiceClient>,
@@ -517,7 +520,8 @@ export async function buildWorkingDocx(
       timeLogRows,
     };
     const docx = await buildPaginatedDocxMsc(base);
-    return { docx, data, variant: null };
+    const { mscModelConditions } = await import('../lib/buildDocxMsc');
+    return { docx, data, variant: null, modelConditions: mscModelConditions(data) };
   }
 
   // ── Default (draft_survey, e futuros tipos sem builder dedicado). ──
@@ -633,6 +637,7 @@ export async function buildWorkingDocx(
       final: toStr(tables['fin_figures_acting_as']),
     },
   };
+  const modelConditions = draftSurveyModelConditions(base);
   const photoScales = [0.92, 0.84] as const;
   for (const [index, photoScale] of photoScales.entries()) {
     const candidate = { ...base, photoScale };
@@ -645,7 +650,8 @@ export async function buildWorkingDocx(
       `[build_working_docx] layout ${reportId}: escala=${photoScale}, páginas=${qa.pageCount}, ` +
         `vazias=${qa.blankPages.join(',') || 'nenhuma'}, ia_reduzir=${qa.aiRequestedSmallerPhotos}`,
     );
-    if (qa.ok) return { docx, data, variant: variantStr ?? 'loading' };
+    if (qa.ok)
+      return { docx, data, variant: variantStr ?? 'loading', modelConditions };
 
     const isLast = index === photoScales.length - 1;
     if (!isLast) continue;
@@ -661,7 +667,7 @@ export async function buildWorkingDocx(
         `[build_working_docx] IA ainda sinalizou o layout compacto: ${qa.aiIssues.join('; ') || 'sem detalhe'}`,
       );
     }
-    return { docx, data, variant: variantStr ?? 'loading' };
+    return { docx, data, variant: variantStr ?? 'loading', modelConditions };
   }
   throw new Error(
     '[build_working_docx] nenhuma variante de layout foi gerada.',

@@ -8,6 +8,11 @@ const state = vi.hoisted(() => ({
 }));
 const assemble = vi.hoisted(() => vi.fn());
 const upload = vi.hoisted(() => vi.fn());
+const gate = vi.hoisted(() => vi.fn());
+vi.mock('../lib/clientModelGate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/clientModelGate')>()),
+  assertClientModelDocument: (...args: unknown[]) => gate(...args),
+}));
 vi.mock('./generatePdf', () => ({
   loadReport: async () => ({ ...state.row }), buildWorkingDocx: (...args: unknown[]) => assemble(...args),
 }));
@@ -85,6 +90,28 @@ describe('montagem inicial com CAS', () => {
       .find((row) => row.includes('Summer DWT'))!;
     const tonnageText = [...tonnageRow.matchAll(/<w:t(?:\s[^>]*)?>(.*?)<\/w:t>/gs)].map((match) => match[1]).join('');
     expect(tonnageText.match(/81(?:\.\d+)?/g)).toEqual(['81']);
+    expect(state.row.working_docx_revision).toBe(1);
+    // A trava confere o mesmo Word que foi publicado, com as condições do relatório.
+    expect(gate).toHaveBeenCalledWith(published, 'draft_survey', []);
+  });
+
+  it('Word recusado pela trava do modelo do cliente não chega ao editor', async () => {
+    const { ClientModelGateError } = await import('../lib/clientModelGate');
+    state.row.type_slug = 'msc';
+    assemble.mockResolvedValue({ docx: Buffer.from('INCOMPLETO'), modelConditions: ['sludge'] });
+    gate.mockImplementationOnce(() => {
+      throw new ClientModelGateError('Dados ausentes', { missingData: ['x'], missingText: [], leftovers: [] });
+    });
+    await expect(buildWorkingDocx({ reportId: 'r1', generation: 'g1' })).rejects.toBeInstanceOf(ClientModelGateError);
+    expect(gate).toHaveBeenCalledWith(Buffer.from('INCOMPLETO'), 'msc', ['sludge']);
+    expect(upload).not.toHaveBeenCalled();
+    expect(state.row.working_docx_path).toBeNull();
+  });
+
+  it('tipos sem modelo anotado (BQS) não passam pela trava', async () => {
+    state.row.type_slug = 'bqs';
+    await buildWorkingDocx({ reportId: 'r1', generation: 'g1' });
+    expect(gate).not.toHaveBeenCalled();
     expect(state.row.working_docx_revision).toBe(1);
   });
 

@@ -51,7 +51,9 @@ ENV LO_PROFILE_DIR=/tmp/naabsa-lo
 COPY packages ./packages
 COPY apps/worker ./apps/worker
 COPY templates/draft_survey.clean.docx ./templates/draft_survey.clean.docx
+COPY templates/draft_survey.model-text.json ./templates/draft_survey.model-text.json
 COPY templates/msc.clean.docx ./templates/msc.clean.docx
+COPY templates/msc.model-text.json ./templates/msc.model-text.json
 COPY templates/bqs.clean.docx ./templates/bqs.clean.docx
 COPY templates/bqs.v2.clean.docx ./templates/bqs.v2.clean.docx
 COPY templates/bqs.v3.clean.docx ./templates/bqs.v3.clean.docx

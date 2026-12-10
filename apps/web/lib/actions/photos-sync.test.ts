@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import draftSurveySpec from '../../../../tests/fixtures/specs/draft_survey.v1.json';
+import mscSpec from '../../../../tests/fixtures/specs/msc.v1.json';
+import { completeDraftSurveyData, completeMscData } from '../__fixtures__/client-model';
+
+// Base completa: o modelo do cliente exige os dados que imprime.
+const draftComplete = await completeDraftSurveyData();
+const mscComplete = await completeMscData();
 const state = vi.hoisted(() => ({
   type: 'msc',
   report: {
@@ -12,11 +18,7 @@ const state = vi.hoisted(() => ({
     photo_assignment_revision: 7,
     data_revision: 3,
     variant: 'loading',
-    extracted_data: {
-      intermediate_cargo_quantity: 60000,
-      initial_date: '2026-07-28', intermediate_date: '2026-07-27', final_date: '2026-07-30',
-      int_fwd_mean: 10, int_mid_mean: 11, int_aft_mean: 12,
-    },
+    extracted_data: {} as Record<string, unknown>,
     operator_overrides: {} as Record<string, string>,
   },
   events: [] as Array<{
@@ -60,10 +62,12 @@ vi.mock('@/lib/supabase/server', () => ({
             table === 'reports'
               ? state.report
               : {
-                  spec: state.type === 'draft_survey' ? { ...draftSurveySpec, photo_slots: [] } : {
-                    report_type: state.type,
-                    photo_slots: [{ id: 'vessel', label: 'Vessel' }],
-                  },
+                  spec: state.type === 'draft_survey' ? { ...draftSurveySpec, photo_slots: [] }
+                    : state.type === 'msc' ? { ...mscSpec, photo_slots: [{ id: 'vessel', label: 'Vessel' }] }
+                    : {
+                      report_type: state.type,
+                      photo_slots: [{ id: 'vessel', label: 'Vessel' }],
+                    },
                 },
         }),
         limit: async () => ({ data: state.events.slice(0, 10), error: null }),
@@ -98,9 +102,16 @@ beforeEach(() => {
   state.report.working_docx_path = 'original.docx';
   state.report.working_docx_revision = 4;
   state.report.operator_overrides = {};
+  state.report.extracted_data = { ...mscComplete };
 });
 it('revalida os dados do Draft Survey ao tentar avançar direto pelas fotos', async () => {
   state.type = 'draft_survey';
+  state.report.extracted_data = {
+    ...draftComplete,
+    intermediate_cargo_quantity: 60000,
+    initial_date: '2026-07-28', intermediate_date: '2026-07-27', final_date: '2026-07-30',
+    int_fwd_mean: 10, int_mid_mean: 11, int_aft_mean: 12,
+  };
   expect(await advance('r1')).toMatchObject({ error: expect.stringContaining('data intermediária') });
   expect(transition).not.toHaveBeenCalled();
 
@@ -167,4 +178,13 @@ describe('returning from photo allocation to an existing MSC Word', () => {
       dedupe: false,
     });
   });
+});
+
+it('não abre o editor do MSC sem um dado que o modelo do cliente imprime', async () => {
+  state.report.extracted_data = { ...mscComplete, surveyed_by: null };
+  expect(await advance('r1')).toMatchObject({
+    error: expect.stringMatching(/^Volte à revisão dos dados\. Campo '.+' vazio em Summary!B39/),
+  });
+  expect(transition).not.toHaveBeenCalled();
+  expect(enqueue).not.toHaveBeenCalled();
 });

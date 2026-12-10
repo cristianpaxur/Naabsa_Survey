@@ -4,7 +4,8 @@
  * Por campo (nível `error`): required (vazio), min/max (numérico), pattern
  * (regex). A pertinência de `enum` já é checada na coerção. Regras cruzadas
  * (`spec.validations`): `compare` e `range`, cada uma com o seu nível/mensagem.
- * No MSC, viagem e purificadores opcionais ausentes geram aviso de revisão.
+ * Draft Survey e MSC: campo que o modelo do cliente imprime e está vazio é erro
+ * (`client-model-fields.ts`).
  * Datas posteriores a hoje, ordem da cronologia e dígito do IMO ficam em
  * `deterministic-checks.ts` (substituem o julgamento da IA nesses pontos).
  */
@@ -25,13 +26,7 @@ import {
 } from '../draft-survey-intermediate';
 import { isCalculatedDifferenceField } from '../review-policy';
 import { validateDeterministicChecks } from './deterministic-checks';
-
-const MSC_SOURCE_REVIEW_FIELDS = new Set([
-  'voy',
-  'purifier_temp',
-  'purifier_flow',
-  'purifier_bowl_freq',
-]);
+import { validateClientModelFields } from './client-model-fields';
 
 export function validate(
   data: Record<string, FieldValue>,
@@ -49,28 +44,8 @@ export function validate(
     if (isCalculatedDifferenceField(name)) continue;
     const value = data[name] ?? null;
     issues.push(...validateField(name, field, value));
-    if (
-      spec.report_type === 'msc' &&
-      MSC_SOURCE_REVIEW_FIELDS.has(name) &&
-      !field.required &&
-      (value === null || (typeof value === 'string' && value.trim() === ''))
-    ) {
-      const sheet = field.sheet ?? spec.source.sheet;
-      const source = field.row_anchor
-        ? `${sheet ? `${sheet}!` : ''}${field.row_anchor.range} (rótulo '${field.row_anchor.expect}', coluna ${field.cell.replace(/\d+$/, '')})`
-        : sheet
-          ? `${sheet}!${field.cell}`
-          : field.cell;
-      issues.push(
-        mk(
-          name,
-          field.cell,
-          'warning',
-          `Campo '${field.label}' ausente em ${source}. Confira e preencha a célula de origem ou informe um valor na revisão.`,
-        ),
-      );
-    }
   }
+  issues.push(...validateClientModelFields(data, spec, variant));
   for (const rule of spec.validations ?? []) {
     const target = rule.rule === 'range' ? rule.field : rule.left;
     if (isCalculatedDifferenceField(target)) continue;

@@ -92,3 +92,29 @@ These copies are for validation only. The latest recorded Word comparison
 passed all nine pages with exact pixels at 144 DPI. The report builder must
 fill the documented slots with effective report data and replace or remove
 the photograph prototypes before producing a real report.
+
+## Texto fixo do cliente (Draft Survey e MSC)
+
+`draft_survey.model-text.json` e `msc.model-text.json` guardam o texto fixo de
+cada parágrafo do Word anotado do cliente, com `{*}` no lugar dos dados. São o
+oráculo de `draftSurveyFidelity.test.ts` e `mscTemplateFidelity.test.ts`: cada
+parágrafo precisa aparecer inteiro e na ordem no DOCX gerado. Não edite os JSON
+à mão. Rode de novo, da raiz do repositório:
+
+```powershell
+python -I scripts\build_draft_survey_model_text.py
+python -I scripts\build_msc_model_text.py --source 'C:\path\MSC Report - revisado.docx'
+```
+
+Os scripts conferem o SHA-256 da fonte (`3afd6eb8…` para o Draft Survey, a
+fixture `tests/fixtures/reports/draft_survey/MV-PERSEUS-I.model.docx`, e
+`837c43da…` para o MSC). Cada desvio do texto do cliente fica registrado no
+campo `fixes` ou `omitted` do JSON, com motivo. Ver
+[implementation/023](../implementation/023-client-model-fidelity/spec.md).
+
+O worker também lê esses JSON em produção (`Dockerfile.worker` os copia): antes de
+publicar o Word de trabalho, `clientModelGate.ts` confere o documento montado contra
+o oráculo e recusa dado ausente ("—" ou campo vazio), texto fixo faltando e restos de
+template. Os campos `when`, `optional_slots`, `blank_unless`, `manual_regions` e
+`tolerated` dizem o que o modelo admite em cada relatório; também são gerados pelos
+scripts.

@@ -9,6 +9,10 @@ import {
 import { fitMscCoverContacts, measureMscPages } from '../lib/mscPagination';
 import { paginateBqsDocx, replaceBqsPhotoSections } from '../lib/bqsDocument';
 import { getServiceClient } from '../lib/supabase';
+import {
+  assertClientModelDocument,
+  isClientModelType,
+} from '../lib/clientModelGate';
 import { loadReport, buildWorkingDocx as assembleDocx } from './generatePdf';
 
 export interface BuildWorkingDocxPayload {
@@ -49,7 +53,15 @@ export async function buildWorkingDocx(
   )
     return;
 
-  const { docx } = await assembleDocx(svc, reportId, row);
+  const built = await assembleDocx(svc, reportId, row);
+  // Trava: só chega ao editor o Word que confere com o modelo do cliente.
+  if (isClientModelType(row.type_slug))
+    assertClientModelDocument(
+      built.docx,
+      row.type_slug,
+      built.modelConditions ?? [],
+    );
+  const { docx } = built;
   const path = `${reportId}/working/${randomUUID()}.docx`;
   const up = await svc.storage.from('reports').upload(path, docx, {
     contentType:
@@ -136,6 +148,8 @@ async function refreshWorkingPhotos(
       throw new Error('Não foi possível recuperar o Word atual.');
     const original = Buffer.from(await blob.arrayBuffer());
     const fresh = await assembleDocx(svc, reportId, row);
+    if (row.type_slug === 'msc')
+      assertClientModelDocument(fresh.docx, 'msc', fresh.modelConditions ?? []);
     let docx: Buffer;
     if (row.type_slug === 'bqs') {
       docx = await paginateBqsDocx(
