@@ -1,0 +1,15 @@
+// Usado pelo `next build` (next.config.ts). A imagem Docker não leva `tests/`
+// (.dockerignore), então testes e fixtures ficam fora; `pnpm typecheck`
+// continua checando tudo pelo tsconfig.json.
+{
+  "extends": "./tsconfig.json",
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "exclude": [
+    "node_modules",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.spec.ts",
+    "**/__fixtures__/**",
+    "vitest.config.ts"
+  ]
+}

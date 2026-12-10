@@ -2,6 +2,11 @@
 
 import { useState } from 'react';
 import type { Editor } from '@tiptap/react';
+// Tipos dos comandos usados abaixo (setParagraph, setTextAlign, insertTable…):
+// sem isto o arquivo só checava quando um teste carregava as extensões.
+import type {} from '@tiptap/starter-kit';
+import type {} from '@tiptap/extension-text-align';
+import type {} from '@tiptap/extension-table';
 
 /**
  * Toolbar do editor (008/T-004, RF-21). Tudo em pt-BR. Opera sobre a instância

@@ -19,3 +19,10 @@ jobs:
       - run: pnpm test:golden
       - run: node scripts/generate-spec-repair.mjs --check
       - run: pnpm build
+      # A imagem do web (Dockerfile.web) não leva tests/ (.dockerignore): o build
+      # tem de passar sem essa pasta, senão o deploy falha com o CI verde.
+      - name: Build do web como na imagem (sem tests/)
+        run: |
+          mv tests "$RUNNER_TEMP/tests"
+          pnpm --filter @naabsa/web build
+          mv "$RUNNER_TEMP/tests" tests

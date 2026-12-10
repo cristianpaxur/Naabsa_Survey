@@ -44,8 +44,9 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(import.meta.dirname, '../../'),
   // Lint é centralizado na raiz (eslint.config.mjs) — não duplicar no build.
   eslint: { ignoreDuringBuilds: true },
-  // Erros de tipo continuam quebrando o build.
-  typescript: { ignoreBuildErrors: false },
+  // Erros de tipo continuam quebrando o build. O tsconfig do build deixa de fora
+  // testes e fixtures, que dependem de `tests/` (fora da imagem Docker).
+  typescript: { ignoreBuildErrors: false, tsconfigPath: 'tsconfig.build.json' },
   // Compila o TypeScript-fonte dos pacotes do workspace.
   transpilePackages: ['@naabsa/core', '@naabsa/db'],
 };

@@ -32,7 +32,7 @@
 | [020](./020-dynamic-toc/spec.md) | Índice com páginas atualizáveis | correção do feedback do cliente | 🟠 Código validado localmente | 4/5; homologação online pendente |
 | [021](./021-editor-page-numbering/spec.md) | Salvamento do Collabora e numeração após Contents | feedback do cliente | 🟠 Código e PDF validados localmente | 5/6; publicação e homologação online pendentes |
 | [022](./022-page-numbering-from-cover/spec.md) | Numeração contada desde a capa, exibida só após o sumário (Draft, MSC, BQS) | feedback do cliente | 🟠 Código e PDF validados localmente | 5/6; publicação e homologação online pendentes |
-| [023](./023-client-model-fidelity/spec.md) | Fidelidade ao Word anotado do cliente (Draft Survey e MSC) | diagnóstico do BQS MV LOCARNO, fases 2 e 4; trava antes do editor | 🟠 Código e PDF validados localmente | 11/13. Revisão e trava do Word conferem o modelo do cliente; confirmar desvios e decisões com o cliente e homologar |
+| [023](./023-client-model-fidelity/spec.md) | Fidelidade ao Word anotado do cliente (Draft Survey e MSC) | diagnóstico do BQS MV LOCARNO, fases 2 e 4; trava antes do editor | 🟠 Código e PDF validados localmente | 12/14. Revisão e trava do Word conferem o modelo do cliente; build do web sem `tests/` (T-014); confirmar desvios e decisões com o cliente e homologar |
 
 ---
 

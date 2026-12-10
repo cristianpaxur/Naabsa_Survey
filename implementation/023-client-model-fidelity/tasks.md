@@ -26,6 +26,8 @@
   entre revisão e trava nas planilhas reais (Draft Survey e MSC).
 - [ ] T-013 — Confirmar com o cliente as decisões da trava (ver spec, "Decisões
   tomadas sem o cliente").
+- [x] T-014 — Build da imagem do web sem `tests/`: o `next build` usa
+  `apps/web/tsconfig.build.json` (sem testes e fixtures) e o CI gera o web sem essa pasta.
 
 ## Validação local — 09/12/2026
 
@@ -70,3 +72,19 @@
 - `pnpm lint`, `pnpm typecheck`, `pnpm test` (core 313, db 38, web 275, worker 367),
   `pnpm test:golden` e `pnpm check:specs` passam. A tela de falha do editor ("Voltar
   à revisão dos dados") não foi conferida no navegador.
+
+## Deploy do web — 10/12/2026
+
+- Desde o T-010 o deploy do web falhava no Dokploy com o CI verde: o `.dockerignore`
+  deixa `tests/` fora da imagem e `lib/__fixtures__/client-model.ts` (não é arquivo de
+  teste, então o Next checa os tipos dele) importa `tests/fixtures/specs/*.json`.
+  Reproduzido localmente movendo `tests/`: "Cannot find module
+  '../../../../tests/fixtures/specs/draft_survey.v1.json'".
+- Com o web parado na versão anterior e o worker atualizado, a revisão não cobrava os
+  campos novos e a trava recusava o Word no editor (MSC GSL NINGBO: «Quantity
+  disposed…: — m3 of Sludge»).
+- Correção: `typescript.tsconfigPath: 'tsconfig.build.json'` no `next.config.ts`;
+  `Toolbar.tsx` (TipTap, sem uso desde o Collabora) passa a importar os tipos das
+  extensões que usa, antes vindos só de um teste. `lib/build-config.test.ts` falha se o
+  build voltar a checar testes ou importar de `tests/`, e o CI gera o web sem a pasta.
+- Build do web sem `tests/`, lint, typecheck e testes do web (278) passam.
