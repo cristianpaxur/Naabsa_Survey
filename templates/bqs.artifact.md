@@ -1,5 +1,41 @@
 # BQS — contrato do modelo
 
+## BQS v5 — texto do Word anotado do cliente, 09/12/2026
+
+A fonte é o Word anotado do cliente, com SHA-256
+`2d847bfea159fe4ea672c57a5e60d2f0d8987c6a126287193ed0557f3d2a9a87`. Cada
+cor tem um papel:
+
+| Marcação no Word | Significado | Tratamento |
+| --- | --- | --- |
+| Realce amarelo | Dado da planilha | Vira campo `{…}` |
+| Realce ciano | Texto condicional de carga/descarga | `cargo_direction` / `cargo_preposition` |
+| Fonte vermelha | Endereço de célula ou instrução | Removido |
+| Demais runs | Texto fixo | Copiado literalmente, com negrito, itálico e sublinhado |
+
+O layout continua o da v4: capa, contatos, sumário, tabelas nativas, linhas de
+calado, cabeçalho, rodapé e regiões de foto. Só os parágrafos narrativos foram
+trocados. A extração é a da v4. A única mudança é `Capa!C53:C54`, que deixou
+de ter casas decimais fixas.
+
+| Valor no Word | Formato |
+| --- | --- |
+| `report_date_long` (capa) | "November 14th, 2026" |
+| `*_date_long` (corpo) | "November 13th", sem ano, como no modelo |
+| Diferenças e percentuais | Sinal separado: "+ 6.231", "- 0.419"; zero sem sinal |
+| `cover_vessel_name_bare` | Nome sem o prefixo "MV", que o texto já traz |
+| `client_upper` | Cliente em maiúsculas (`Capa!C4`) |
+| `cargo_direction`, `cargo_preposition` | load → "bound to"; discharge → "loaded in"; outro → "—" |
+
+Frases dos modelos anteriores que não existem no Word do cliente foram
+eliminadas, e o teste `bqsV5Fidelity.test.ts` impede que voltem: "Cargo
+route", "Bunkering commenced", "Surveyor's final remarks", "Attachment
+references", "The vessel {…}", "delivered by" e "were recorded on".
+
+Reproduza com `scripts/build_bqs_template_v5.py --source <Word anotado>` e
+`scripts/build_bqs_spec_v5.py`. A migração `0034` cadastra a spec v5 sem
+ativá-la.
+
 ## BQS v4 da segunda revisão de 01/12/2026
 
 O novo XLSX tem SHA-256 `be9744b7445d93e6c2d47982b0ad399e9e2d23276d272bcd09cbb175035f6a49`.

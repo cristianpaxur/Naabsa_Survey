@@ -2,6 +2,12 @@
 
 ## BQS
 
+A v5 usa `bqs.v5.clean.docx`, montado por `scripts/build_bqs_template_v5.py`
+a partir do Word anotado do cliente. O texto fixo é copiado literalmente e os
+trechos destacados viram campos. `bqs.v5.model-text.json` guarda o texto
+esperado de cada parágrafo para o teste de fidelidade. Não edite o texto da v5
+à mão; altere o Word do cliente e rode o script de novo.
+
 A v4 usa `bqs.v4.clean.docx` e `scripts/build_bqs_template_v4.py` para
 preencher os quatro campos de abertura e fechamento da barcaça no modelo v3.
 

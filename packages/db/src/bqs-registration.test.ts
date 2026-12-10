@@ -53,12 +53,17 @@ describe('0029 — cadastro BQS sem ativação antecipada', () => {
     } finally {
       await db.close();
     }
-  });
+  }, 30_000);
 });
 
 it.each([
   { version: 3, earlier: [], migration: '0032_register_bqs_v3' },
   { version: 4, earlier: ['0032_register_bqs_v3'], migration: '0033_register_bqs_v4' },
+  {
+    version: 5,
+    earlier: ['0032_register_bqs_v3', '0033_register_bqs_v4'],
+    migration: '0034_register_bqs_v5',
+  },
 ])('cadastra a v$version sem repinar o BQS ativo nem relatórios existentes', async ({ version, earlier, migration }) => {
   const loadMigration = (name: string) =>
     readFile(
@@ -120,4 +125,4 @@ it.each([
   } finally {
     await db.close();
   }
-});
+}, 30_000);

@@ -264,3 +264,36 @@ it('preenche o Word com valores independentes por etapa e mantém zero e ausênc
   });
   expect(noDeclaration).toMatch(/Opening difference \(mt\): [\s\S]{0,700}?>—</);
 });
+
+it('a v5 lê a planilha exatamente como a v4; só o Word muda', async () => {
+  const v5 = validateSpec(
+    JSON.parse(
+      await readFile(
+        new URL(
+          '../../../../tests/fixtures/specs/bqs.v5.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ),
+  );
+  if (!v5.valid) throw new Error(v5.errors.join('\n'));
+  const { workbook } = currentWorkbook();
+  set(workbook.getWorksheet('Capa')!, { C53: 38, C54: 24.5 });
+  const reloaded = new ExcelJS.Workbook();
+  await reloaded.xlsx.load(await workbook.xlsx.writeBuffer());
+  const before = runExtraction(reloaded, spec);
+  const after = runExtraction(reloaded, v5.spec);
+  expect(after.data).toEqual(before.data);
+  expect(after.tables).toEqual(before.tables);
+  expect(after.issues).toEqual(before.issues);
+  expect(after.data).toMatchObject({
+    engine_room_temperature: 38,
+    sea_water_temperature: 24.5,
+  });
+  // Célula em formato Geral: sem casas fixas na v5 ("38 º C", como no modelo).
+  const { engine_room_temperature, sea_water_temperature } =
+    v5.spec.source.common.fields;
+  expect(engine_room_temperature).not.toHaveProperty('decimals');
+  expect(sea_water_temperature).not.toHaveProperty('decimals');
+});

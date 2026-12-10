@@ -30,12 +30,14 @@ export interface BqsTimeLogRow {
   start: string;
   end: string;
 }
-type BqsTemplateVersion = 1 | 2 | 3 | 4;
+type BqsTemplateVersion = 1 | 2 | 3 | 4 | 5;
 
 export function isBqsTemplateVersion(
   value: number,
 ): value is BqsTemplateVersion {
-  return value === 1 || value === 2 || value === 3 || value === 4;
+  return (
+    value === 1 || value === 2 || value === 3 || value === 4 || value === 5
+  );
 }
 
 export interface DocxInputBqs {
@@ -52,6 +54,7 @@ const TEMPLATES: Record<BqsTemplateVersion, URL> = {
   2: new URL('../../../../templates/bqs.v2.clean.docx', import.meta.url),
   3: new URL('../../../../templates/bqs.v3.clean.docx', import.meta.url),
   4: new URL('../../../../templates/bqs.v4.clean.docx', import.meta.url),
+  5: new URL('../../../../templates/bqs.v5.clean.docx', import.meta.url),
 };
 const BARGE_PHASES = ['open', 'close'] as const;
 const DASH = '—';
@@ -67,6 +70,44 @@ const num = (value: FieldValue | undefined, decimals = 3) =>
 const date = (value: FieldValue | undefined) => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ''));
   return match ? `${match[3]}/${match[2]}/${match[1]}` : string(value);
+};
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+const ordinal = (day: number) =>
+  day % 10 === 1 && day !== 11
+    ? 'st'
+    : day % 10 === 2 && day !== 12
+      ? 'nd'
+      : day % 10 === 3 && day !== 13
+        ? 'rd'
+        : 'th';
+/** Data por extenso, como no Word do cliente: "May 10th" ou "May 11th, 2026". */
+const englishDate = (value: FieldValue | undefined, withYear: boolean) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ''));
+  const month = match && MONTHS[Number(match[2]) - 1];
+  if (!match || !month) return string(value);
+  const day = Number(match[3]);
+  return `${month} ${day}${ordinal(day)}${withYear ? `, ${match[1]}` : ''}`;
+};
+/** Diferença com o sinal separado, como no Word do cliente: "+ 0.154", "- 5.080". */
+const signed = (value: FieldValue | undefined, decimals: number) => {
+  if (typeof value !== 'number' || !Number.isFinite(value))
+    return string(value);
+  const display = num(Math.abs(value), decimals);
+  if (!/[1-9]/.test(display)) return display;
+  return `${value > 0 ? '+' : '-'} ${display}`;
 };
 
 /** Extraction errors require an explicit correction; comparisons use current values. */
@@ -284,7 +325,7 @@ export function auditBqsCalculations(
       values.barge_delivery_difference!,
       difference('barge_delivered', 'barge_declared_delivered'),
     );
-  if (version === 4) {
+  if (version >= 4) {
     for (const phase of BARGE_PHASES) {
       const declared = input.data[`barge_${phase}_declared_air`];
       const differenceField = `barge_${phase}_difference_air`;
@@ -340,6 +381,70 @@ export function auditBqsCalculations(
     eq(`${key}_vac`, values[`${key}_vac`] ?? null, totalVac);
   }
   return [...new Set(issues)];
+}
+
+/**
+ * Valores da v5 no formato do Word anotado do cliente. O texto em volta vem do
+ * template (scripts/build_bqs_template_v5.py); aqui só se formata o dado.
+ */
+export function bqsModelValues(input: DocxInputBqs): Record<string, string> {
+  const data = input.data;
+  const formats = input.numberFormats ?? {};
+  // Capa!C29 é função de C27: load → "bound to", discharge → "loaded in".
+  const route =
+    data.cargo_operation === 'load'
+      ? (['bound', 'to'] as const)
+      : data.cargo_operation === 'discharge'
+        ? (['loaded', 'in'] as const)
+        : ([DASH, DASH] as const);
+  const values: Record<string, string> = {
+    // O modelo escreve "MV" antes do nome; a célula pode já trazê-lo.
+    cover_vessel_name_bare:
+      string(data.cover_vessel_name)
+        .replace(/^\s*(?:M\/V|M\.\s?V\.?|MV)\s+/i, '')
+        .trim() || DASH,
+    client_upper: string(data.client).toUpperCase(),
+    cargo_direction: route[0],
+    cargo_preposition: route[1],
+    report_date_long: englishDate(data.report_date, true),
+  };
+  for (const prefix of [
+    'arrival',
+    'vessel_open',
+    'barge_open',
+    'vessel_close',
+    'barge_close',
+  ])
+    values[`${prefix}_date_long`] = englishDate(
+      data[`${prefix}_date`],
+      false,
+    );
+  for (const name of [
+    'cover_logbook_difference',
+    'barge_open_difference_air',
+    'barge_close_difference_air',
+    'delivery_difference',
+    'delivery_difference_pct',
+  ])
+    values[name] = signed(data[name], formats[name] ?? 3);
+  const expected = openingLogbookPercent(data);
+  const cached = data.cover_logbook_difference_pct;
+  const percent =
+    expected == null ? null : typeof cached === 'number' ? cached : expected;
+  values.cover_logbook_percent =
+    percent == null
+      ? DASH
+      : signed(percent, formats.cover_logbook_difference_pct ?? 3);
+  // Capa!C53/C54 em formato Geral: o modelo mostra "38 ° C", não "38.000".
+  for (const name of ['engine_room_temperature', 'sea_water_temperature']) {
+    const value = data[name];
+    if (typeof value === 'number' && formats[name] === undefined)
+      values[name] = value.toLocaleString('en-US', {
+        maximumFractionDigits: 2,
+        useGrouping: false,
+      });
+  }
+  return values;
 }
 
 export async function buildReportDocxBqs(input: DocxInputBqs): Promise<Buffer> {
@@ -400,7 +505,8 @@ export async function buildReportDocxBqs(input: DocxInputBqs): Promise<Buffer> {
       values.cover_logbook_percent = (percent > 0 ? '+' : '') + display + '%';
     }
   }
-  if (version === 4) {
+  if (version >= 5) Object.assign(values, bqsModelValues(input));
+  if (version >= 4) {
     for (const phase of BARGE_PHASES) {
       if (typeof input.data[`barge_${phase}_declared_air`] !== 'number') {
         values[`barge_${phase}_difference_air`] = DASH;

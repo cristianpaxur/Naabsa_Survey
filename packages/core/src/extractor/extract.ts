@@ -255,7 +255,7 @@ function hasBqsVesselCloseVacSource(spec: ReportSpec): boolean {
   const field = spec.source.common.fields[BQS_VESSEL_CLOSE_VAC];
   return (
     spec.report_type === 'bqs' &&
-    (spec.version === 3 || spec.version === 4) &&
+    spec.version >= 3 &&
     field?.type === 'number' &&
     !field.row_anchor &&
     field.sheet === 'Vessel' &&

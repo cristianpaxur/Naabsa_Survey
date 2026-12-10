@@ -81,6 +81,8 @@ const input = {
   templateVersion,
   data,
   tables: extracted.tables,
+  // Mesmas casas decimais da planilha que o worker usa em produção.
+  numberFormats: extracted.numberFormats,
   photos,
   timeLogRows: readBqsTimeLog(workbook, data),
   tocPages,

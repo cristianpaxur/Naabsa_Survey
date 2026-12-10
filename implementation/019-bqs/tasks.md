@@ -150,3 +150,70 @@ de DOCX passaram com o tempo-limite ampliado (119/119); na rodada paralela,
 falharam apenas por tempo. As novas regras não geraram nenhum aviso nas
 quatro planilhas do repositório. Os dados da revisão de 13/11/2026 também não
 geraram aviso.
+
+## Fidelidade ao Word anotado do cliente em 09/12/2026
+
+O cliente reprovou o BQS do MV LOCARNO. O relatório trazia frases que não
+existem no modelo dele, como "Cargo route", "Bunkering commenced", "The vessel
+{nome}" e "Surveyor's final remarks". Também usava datas `DD/MM/YYYY` no lugar
+de "May 10th", omitia o "h" dos horários e escrevia "bound for" no lugar de
+"bound to". A causa estava nos scripts que montaram os templates v2 e v3. Eles
+reescreviam parágrafos inteiros com texto próprio em vez de copiar o Word
+anotado. O mapeamento das células estava quase todo correto. A IA da revisão
+não escreve texto no relatório. O diagnóstico completo está em
+`docs/project/2026-12-09-diagnostico-esteira-relatorios.md`, no checkout
+principal.
+
+- [x] T-024 Reconstruir o BQS como v5 a partir do Word anotado do cliente.
+  O texto fixo é copiado run a run, e só os trechos destacados viram campos.
+- [ ] T-025 Homologar no ambiente de destino e ativar a BQS v5. Esta tarefa
+  substitui a T-021, porque a v5 usa a mesma extração da v4.
+
+`scripts/build_bqs_template_v5.py` lê o Word anotado e confere o SHA-256
+`2d847bfe…2a9a87`. O script segue o código de cores do cliente:
+
+- amarelo: dado da planilha, vira campo;
+- ciano: texto condicional, vira `cargo_direction` e `cargo_preposition`;
+- vermelho: endereço de célula ou instrução, é removido.
+
+O texto vai para o layout aprovado da v4, com os estilos, as tabelas nativas, o
+sumário e as fotos preservados. A montagem falha se sobrar nota vermelha, dígito
+fora de campo ou contagem de campos divergente. O script também grava
+`templates/bqs.v5.model-text.json`, o texto esperado de cada parágrafo, usado
+como oráculo do teste.
+
+Decisões aplicadas conforme o modelo do cliente:
+
+- Datas por extenso ("November 13th"), com ano só na capa.
+- Horários com " h".
+- Diferenças com sinal separado ("+ 6.231", "- 0.419").
+- Temperatura da praça de máquinas sem casas fixas ("34 º C").
+- Load gera "to load … bound to"; discharge gera "to discharge … loaded in".
+- "VLSFO" e "Petrobras" ficam literais, como no Word.
+- "Bunkering commenced" e as observações finais saem do texto.
+- As tabelas nativas e as linhas de calado permanecem, porque o modelo traz
+  essas tabelas coladas como imagem.
+
+O modelo traz em 5.2 o texto "at {início} h at {término} h". Foi reproduzido
+literalmente e precisa ser confirmado com o cliente.
+
+A spec v5 (`scripts/build_bqs_spec_v5.py`) é a v4 com `version: 5`. A única
+mudança é tirar as casas decimais fixas de `Capa!C53:C54`. A migration `0034`
+cadastra a v5 sem alterar `active_spec_id` nem os relatórios existentes.
+
+Validação local:
+
+- LOCARNO, planilha de 08/12, com o LibreOffice e o Poppler da imagem
+  `naabsa-audit-worker:local`: 138 campos, auditoria de cálculo sem
+  pendências, sumário paginado e validado em 6 páginas.
+- `bqsV5Fidelity.test.ts` (19 testes) confere:
+  - cada parágrafo do modelo, literal e na ordem;
+  - o documento gerado contra o modelo;
+  - as frases proibidas;
+  - carga e descarga;
+  - datas, sinais e ausências.
+- `pnpm lint`, `pnpm typecheck`, core (312), db (39), web (274), golden (8) e
+  `pnpm check:specs` passaram.
+- Worker: 356 testes passaram com dois processos em paralelo. Na rodada
+  totalmente paralela, testes de MSC e Draft não alterados falharam só por
+  tempo-limite. Isolados, passaram.
