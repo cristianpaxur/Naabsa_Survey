@@ -192,6 +192,31 @@ describe('buildReportDocxMsc — template values and dynamic content', () => {
       paragraphs(numbered).find((p) => p.includes('w:anchor="s5_1"')),
     ).toMatch(/8\s*<\/w:t>/);
   });
+  it('brings native photo leaders into an older MSC list without changing edited numbering or other entries', async () => {
+    const old = await zipOf({ tocPages: { s5_1: 4 } });
+    const original = old.file('word/document.xml')!.asText();
+    const entry = paragraphs(original).find((p) => p.includes('w:anchor="s5_1"'))!;
+    const legacy = entry
+      .replace(/<w:tabs>.*?<\/w:tabs>/, '')
+      .replace('<w:rPr>', '<w:jc w:val="right"/><w:rPr>')
+      .replace('<w:tab/>', '<w:t>………</w:t>')
+      .replace('<w:numId w:val="16"/>', '<w:numId w:val="92"/>');
+    const saved = original.replace(entry, legacy).replace('Background', 'Edited background');
+    old.file('word/document.xml', saved);
+    const updated = replaceMscPhotoSections(
+      old.generate({ type: 'nodebuffer' }),
+      await buildReportDocxMsc({ ...base, tocPages: { s5_1: 10 } }),
+    );
+    const xml = new PizZip(updated).file('word/document.xml')!.asText();
+    const photo = paragraphs(xml).find((p) => p.includes('w:anchor="s5_1"'))!;
+    expect(photo).toContain('<w:numId w:val="92"/>');
+    expect(photo).toContain('w:leader="dot"');
+    expect(photo).toContain('<w:tab/>');
+    expect(photo).not.toContain('<w:jc w:val="right"/>');
+    expect(textOf(photo)).toBe('Vessel10');
+    expect(textOf(xml)).toContain('Edited background');
+  });
+
   it('fills the default manager contact and preserves an explicit contact', async () => {
     expect(textOf(await xmlOf())).toContain('Capt. Robert Masse');
     expect(
@@ -261,18 +286,19 @@ describe('buildReportDocxMsc — template values and dynamic content', () => {
 
   it('removes unused gallery paragraphs and keeps a partial gallery title with its first photo', async () => {
     const xml = await xmlOf({ photos: { vessel: [await photo(800, 600)] } });
-    const group = paragraphs(xml).filter(
-      (p) =>
-        xml.indexOf(p) >= xml.indexOf(paragraphWith(xml, 'Vessel')) &&
-        xml.indexOf(p) < xml.indexOf(paragraphWith(xml, 'Engine Room')),
-    );
+    // Before pagination the Contents labels also read "Vessel" and
+    // "Engine Room". Check the body bookmarks, not their links.
+    const body = paragraphs(xml);
+    const heading = (id: string) => body.findIndex((p) => p.includes(`w:name="${id}"`));
+    const group = body.slice(heading('s5_1'), heading('s5_2'));
+    expect(textOf(group[0]!)).toBe('Vessel');
+    expect(textOf(body[heading('s5_2')]!)).toBe('Engine Room');
+    expect(group.filter((p) => p.includes('<w:drawing>'))).toHaveLength(1);
     expect(
       group.filter((p) => !textOf(p) && !p.includes('<w:drawing>')),
     ).toHaveLength(0);
-    expect(paragraphWith(xml, 'Vessel')).toContain('<w:keepNext/>');
-    expect(paragraphWith(xml, 'Photographic Report')).toContain(
-      '<w:keepNext/>',
-    );
+    expect(group[0]).toContain('<w:keepNext/>');
+    expect(body[heading('s5')]).toContain('<w:keepNext/>');
     const empty = xml.slice(
       xml.indexOf('w:name="s5_4"'),
       xml.indexOf('w:name="s6"'),

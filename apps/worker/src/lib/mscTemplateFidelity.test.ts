@@ -319,7 +319,7 @@ describe('MSC — fidelity to the revised Word template', () => {
       expect(geometry(section)).toEqual(geometry(sourceSections[0]!));
   });
 
-  it('preserves each source TOC paragraph layout while updating the destination page', async () => {
+  it('keeps source labels and numbering with one native dotted tab and a dynamic page per MSC entry', async () => {
     const templateXml = new PizZip(await readFile(templatePath))
       .file('word/document.xml')!
       .asText();
@@ -339,16 +339,25 @@ describe('MSC — fidelity to the revised Word template', () => {
         paragraph.includes(`w:anchor="${bookmark}"`),
       );
       expect(target, `${bookmark}: linked Contents entry`).toBeDefined();
-      // The last entry also carries the break that ends Cover/Contents.
+      // Only the leader/alignment and the break after Contents may change.
+      const listTab = ['s3', 's4'].includes(bookmark)
+        ? '<w:tab w:val="left" w:pos="720"/>'
+        : '';
+      const tab = `<w:tabs>${listTab}<w:tab w:val="right" w:leader="dot" w:pos="9923"/></w:tabs>`;
+      expect(target, bookmark).toContain(tab);
       expect(
-        properties(target!, 'pPr').replace(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/, ''),
-        `${bookmark}: exact TOC paragraph properties`,
-      ).toBe(properties(source, 'pPr'));
-      expect(textOf(target!), `${bookmark}: measured page cache`).toMatch(
-        new RegExp(`${tocPages[bookmark]}\\s*$`),
+        properties(target!, 'pPr')
+          .replace(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/, '')
+          .replace(tab, ''),
+        `${bookmark}: original list, indentation and style`,
+      ).toBe(properties(source, 'pPr').replace('<w:jc w:val="right"/>', ''));
+      const [label, page] = target!.split('<w:tab/>');
+      expect(target!.match(/<w:tab\/>/g), bookmark).toHaveLength(1);
+      expect(textOf(label!), bookmark).toBe(
+        textOf(source).replace(/[\s.…]+\{toc_s\d+(?:_\d+)?\}$/, ''),
       );
-      if (target!.includes('PAGEREF'))
-        expect(target).toMatch(new RegExp(`PAGEREF\\s+${bookmark}(?:\\s|<)`));
+      expect(textOf(page!), bookmark).toBe(String(tocPages[bookmark]));
+      expect(page).toContain(`PAGEREF ${bookmark} \\h`);
     }
     const carriers = tocEntries
       .filter(([bookmark]) =>
@@ -371,6 +380,18 @@ describe('MSC — fidelity to the revised Word template', () => {
     expect(tocText).toContain('Gross volume');
     expect(tocText).not.toContain('Specific Gravities');
     expect(tocText).not.toContain('Gross volume - m3');
+  });
+
+  it('links even the combined label/page runs before the first pagination pass', async () => {
+    const xml = await documentXml({ data: { last_attendance: 'Yes' } });
+    const links = paragraphs(xml).filter((p) => /w:anchor="s\d/.test(p));
+    expect(links).toHaveLength(18);
+    for (const p of links) {
+      const anchor = p.match(/w:anchor="([^"]+)"/)![1];
+      expect(p).toContain(`PAGEREF ${anchor} \\h`);
+      expect(p).toContain('<w:tab/>');
+      expect(textOf(p)).not.toMatch(/[.…]{2,}|\{toc_/);
+    }
   });
 
   it('preserves every source body heading paragraph property for a complete gallery, including the original pagination rules', async () => {

@@ -606,14 +606,15 @@ describe.skipIf(process.env['RUN_LO_TESTS'] !== '1')(
             actualPage,
           );
           const tocLabel = sections[id]!.toc ?? label;
-          expect(
-            normalize(tocPages[0]!.text),
-            `${name}: visible Contents page for ${label}`,
-          ).toMatch(
-            new RegExp(
-              `${escapeRegex(sections[id]!.number)}\\.?\\s+${escapeRegex(tocLabel)}[\\s.·…]+${actualPage}(?=\\s|$)`,
-            ),
+          // Joining the entire page hides split titles and detached page
+          // numbers. Match the full visible entry on exactly one line.
+          const row = new RegExp(
+            `^${escapeRegex(sections[id]!.number)}\\.?\\s+${escapeRegex(tocLabel)}[\\s.·…]+${actualPage}$`,
           );
+          expect(
+            tocPages[0]!.text.split(/\r?\n/).filter((line) => row.test(normalize(line))),
+            `${name}: one complete Contents line for ${label}`,
+          ).toHaveLength(1);
         }
 
         const text = normalize(

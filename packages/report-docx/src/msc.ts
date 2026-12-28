@@ -519,17 +519,64 @@ function normalizeMissingDates(
       if (match) replaceTextSpan(doc, nodes, match.index, match[0].length, '—');
     }
 }
+// The reference uses typed leaders and right-justifies the whole paragraph.
+// In Word this can wrap even a single digit onto its own line after PAGEREF
+// updates. Make the tab span the text area (11906 - 1134 - 849 twips).
+function contentsTab(doc: XmlDocument, paragraph: XmlNode): void {
+  const props = children(paragraph, 'w:pPr')[0]!;
+  if (children(props, 'w:tabs').length) return;
+  for (const jc of children(props, 'w:jc'))
+    if (jc.getAttribute('w:val') === 'right') remove(jc);
+  const tabs = doc.createElementNS(W, 'w:tabs');
+  // Entries 3 and 4 use a first-line indent instead of a hanging list.
+  // Give their list number a separate stop so it cannot use the page tab.
+  if (children(props, 'w:ind')[0]?.getAttribute('w:firstLine')) {
+    const stop = doc.createElementNS(W, 'w:tab');
+    stop.setAttribute('w:val', 'left');
+    stop.setAttribute('w:pos', '720');
+    tabs.appendChild(stop);
+  }
+  const tab = doc.createElementNS(W, 'w:tab');
+  tab.setAttribute('w:val', 'right');
+  tab.setAttribute('w:leader', 'dot');
+  tab.setAttribute('w:pos', '9923');
+  tabs.appendChild(tab);
+  props.insertBefore(
+    tabs,
+    children(props).find((node) =>
+      ['w:spacing', 'w:ind', 'w:jc', 'w:rPr', 'w:sectPr'].includes(node.nodeName),
+    ) ?? null,
+  );
+}
 function linkContents(doc: XmlDocument): void {
   for (const paragraph of all(doc, 'w:p')) {
-    const match = /\{toc_(s\d+(?:_\d+)?)\}/.exec(paragraph.textContent ?? '');
+    const match = /[\s.…]+(\{toc_(s\d+(?:_\d+)?)\})\s*$/.exec(
+      paragraph.textContent ?? '',
+    );
     if (!match) continue;
+    contentsTab(doc, paragraph);
+    // Background and Sludge rate production have their title, leader and
+    // page in a single run. Only the page can be inside the dynamic field.
+    const page = doc.createElementNS(W, 'w:r');
+    const formatting = children(all(paragraph, 'w:r').at(-1)!, 'w:rPr')[0];
+    if (formatting) page.appendChild(formatting.cloneNode(true));
+    const number = doc.createElementNS(W, 'w:t');
+    setText(doc, number, match[1]!);
+    page.appendChild(number);
+    replaceTextSpan(doc, all(paragraph, 'w:t'), match.index, match[0].length, '');
     const link = doc.createElementNS(W, 'w:hyperlink');
-    link.setAttribute('w:anchor', match[1]!);
+    link.setAttribute('w:anchor', match[2]!);
     link.setAttribute('w:history', '1');
-    for (const node of children(paragraph).filter(
-      (node) => node.nodeName !== 'w:pPr',
-    ))
-      link.appendChild(node);
+    for (const node of children(paragraph)) {
+      if (node.nodeName === 'w:pPr') continue;
+      if (node.nodeName === 'w:proofErr' || (node.nodeName === 'w:r' && !node.textContent))
+        remove(node);
+      else link.appendChild(node);
+    }
+    const leader = doc.createElementNS(W, 'w:r');
+    leader.appendChild(doc.createElementNS(W, 'w:tab'));
+    link.appendChild(leader);
+    link.appendChild(page);
     paragraph.appendChild(link);
   }
 }
@@ -1262,6 +1309,9 @@ export function replaceMscPhotoSections(
       oldTocParagraphs.get(link.getAttribute('w:anchor')!) ??
       oldTocParagraphs.get('s5_4');
     if (previous) preserveParagraphProperties(previous, clone);
+    // A document saved before native leaders may still use the old
+    // right-aligned paragraph. Keep its original numbering and style.
+    if (all(link, 'w:tab').length) contentsTab(doc, clone);
     end.parentNode!.insertBefore(clone, end);
   }
   const rels = xmlTools.str2xml(

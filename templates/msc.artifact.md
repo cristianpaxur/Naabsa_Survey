@@ -92,7 +92,13 @@ carry `msc_cover` and `msc_photos_vessel`, `msc_photos_engine_room`,
 `msc_photos_survey_attendance`, `msc_photos_ecr`; secondary paragraphs
 carry the gallery name plus `_2`, etc. Body section headings carry the
 existing builder targets `s1`–`s6` and subsection variants. Source contents
-page values become `toc_s*` text tokens without changing its labels/dots/pPr.
+page values become `toc_s*` text tokens in the clean template.
+At generation time the original labels, styles and list IDs are retained.
+The typed leaders and paragraph-wide right alignment are replaced with a
+right-aligned dotted tab at 9923 twips. Entries 3 and 4 also need the list
+stop at 720 twips because of their first-line indent. The page number is a
+separate PAGEREF field even when the original label and number share a run.
+This keeps each label and page on one line in both Word and LibreOffice.
 Conditional source narrative markers are `msc_background_sludge_disposal`,
 `msc_background_sludge_rate`, `msc_found_survey`, `msc_sounding_actor`,
 `msc_temp_engine_room`, `msc_temp_sea_water`, `msc_records_updated`.
