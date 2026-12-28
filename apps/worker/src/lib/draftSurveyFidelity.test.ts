@@ -14,7 +14,8 @@ import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import { runExtraction, validateSpec, type FieldValue } from '@naabsa/core';
 import type { DocxInput } from './buildDocx';
-import { buildReportDocxFromTemplate } from './buildDocxFromTemplate';
+import { buildReportDocxFromTemplate, draftSurveyModelConditions } from './buildDocxFromTemplate';
+import { clientModelDefects } from './clientModelGate';
 import {
   documentParagraphs,
   missingModelParagraphs,
@@ -86,6 +87,50 @@ async function fixtureInput(
 }
 
 describe('Draft Survey — texto do Word anotado do cliente', () => {
+  const complete = { client: 'Client', operator: 'Operator' };
+  it.each([true, false])('WINNER ancorado, com intermediária %s, não declara bordo, cais ou método de leitura', async (intermediate) => {
+    const input = await fixtureInput('loading', {
+      ...complete, vessel_name: 'WINNER', berthing_side: 'Inner Anchorage',
+      terminal: null, shed: null, ...(!intermediate && { intermediate_cargo_quantity: null }),
+    });
+    const docx = await buildReportDocxFromTemplate(input);
+    const texts = documentParagraphs(docx).map(p => normalize(p.text));
+    const readings = texts.filter(t => t.startsWith('Draft readings:'));
+    expect(readings).toEqual(Array(intermediate ? 3 : 2).fill('Draft readings: Inner Anchorage.'));
+    const narrative = texts.find(t => t.startsWith('The initial Draft Survey'));
+    expect(narrative).toContain('at Inner Anchorage from');
+    expect(narrative).not.toMatch(/berthing|Terminal, shed|—/);
+    expect(clientModelDefects(docx, 'draft_survey', draftSurveyModelConditions(input)))
+      .toEqual({ missingData: [], missingText: [], leftovers: [] });
+    expect(clientModelDefects(docx, 'draft_survey', ['intermediate']).missingText.length).toBeGreaterThan(0);
+  });
+
+  it('VERBIER mantém participantes sem inventar tonelagem e confere apenas as figuras informadas', async () => {
+    const input = await fixtureInput('loading', { ...complete, vessel_name: 'VERBIER', intermediate_cargo_quantity: null });
+    input.acting.final = [['Acting as'], ["Buyer's Surveyor", ...Array(7).fill(''), 'N/I'],
+      ["Terminal's Surveyor", ...Array(7).fill(''), '—'], ["Customs' Surveyor", ...Array(7).fill(''), '']];
+    const docx = await buildReportDocxFromTemplate(input);
+    const text = documentParagraphs(docx).map(p => normalize(p.text)).join('\n');
+    expect(text).toContain("buyer's surveyor, terminal's surveyor");
+    expect(text).not.toMatch(/(?:Buyer|Terminal|Customs)['’]s? figures/);
+    expect(text).not.toMatch(/in bulk in bulk/i);
+    expect(clientModelDefects(docx, 'draft_survey', draftSurveyModelConditions(input)))
+      .toEqual({ missingData: [], missingText: [], leftovers: [] });
+  });
+
+  it('não confunde zero real, número localizado e valor inválido entre participantes', async () => {
+    const input = await fixtureInput('discharge', complete);
+    input.acting.final = [['Acting as'], ['Buyer', ...Array(7).fill(''), '0'],
+      ['Terminal', ...Array(7).fill(''), '12.345,678'], ['Shipper', ...Array(7).fill(''), 'não consta']];
+    const docx = await buildReportDocxFromTemplate(input);
+    const text = documentParagraphs(docx).map(p => normalize(p.text));
+    expect(text).toContain('Buyer’s figures…: 0.000 MT');
+    expect(text).toContain('Terminal’s figures…: 12,345.678 MT');
+    expect(text.some(t => t.startsWith('Shipper’s figures'))).toBe(false);
+    expect(clientModelDefects(docx, 'draft_survey', draftSurveyModelConditions(input)))
+      .toEqual({ missingData: [], missingText: [], leftovers: [] });
+  });
+
   it('o oráculo vem do Word do cliente versionado nas fixtures', async () => {
     const model = await modelText();
     expect(model.source_sha256).toBe(SOURCE_SHA256);

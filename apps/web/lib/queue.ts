@@ -13,7 +13,6 @@ export const GENERATE_PDF_QUEUE = 'generate_pdf';
 export const PREVIEW_PDF_QUEUE = 'preview_pdf';
 export const BUILD_WORKING_DOCX_QUEUE = 'build_working_docx';
 export const RENDER_SHEETS_QUEUE = 'render_sheets';
-export const AI_REVIEW_QUEUE = 'ai_review';
 
 // Persistir o singleton no globalThis evita VAZAMENTO de pools no HMR do Next dev:
 // sem isso, cada reload reavalia o módulo, recria o PgBoss e deixa o anterior com
@@ -43,7 +42,6 @@ async function getBoss(): Promise<PgBoss> {
         PREVIEW_PDF_QUEUE,
         BUILD_WORKING_DOCX_QUEUE,
         RENDER_SHEETS_QUEUE,
-        AI_REVIEW_QUEUE,
       ]) {
         await boss.createQueue(q).catch(() => {
           /* já existe */
@@ -139,12 +137,4 @@ export async function enqueueRenderSheets(
 ): Promise<string | null> {
   const boss = await getBoss();
   return boss.send(RENDER_SHEETS_QUEUE, payload);
-}
-
-/** Enfileira a revisão por IA pós-extração (010/T-007; no-op se AI_ENABLED=off). */
-export async function enqueueAiReview(
-  payload: GeneratePdfPayload & { dataRevision?: number; runId?: string },
-): Promise<string | null> {
-  const boss = await getBoss();
-  return boss.send(AI_REVIEW_QUEUE, payload);
 }

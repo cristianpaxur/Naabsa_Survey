@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { callLLM, parseJsonFromText, getAiProvider, getAiModel } from './llm';
 
 type AuditCall = { reportId: string | null; payload: Record<string, unknown> };
@@ -7,6 +7,7 @@ const fakeFetch = (ok: boolean, body: unknown): typeof fetch =>
     ({ ok, status: ok ? 200 : 500, json: async () => body }) as unknown as Response) as unknown as typeof fetch;
 
 function clearEnv() {
+  delete process.env['AI_ENABLED'];
   delete process.env['AI_PROVIDER'];
   delete process.env['AI_MODEL'];
   delete process.env['ANTHROPIC_MODEL'];
@@ -15,14 +16,32 @@ function clearEnv() {
 }
 
 describe('callLLM — multi-provedor (010/T-006, CA-006)', () => {
-  beforeEach(clearEnv);
+  const content = [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'Zm90bw==' } }] as const;
+  beforeEach(() => { clearEnv(); process.env.AI_ENABLED = 'true'; });
   afterEach(clearEnv);
+
+  it.each(['ai_review', 'document_layout_review', 'other'])('bloqueia %s antes da rede mesmo com imagem e chave', async (purpose) => {
+    process.env.ANTHROPIC_API_KEY = 'synthetic';
+    const fetchFn = vi.fn();
+    await callLLM({ purpose: purpose as 'photo_classify', reportId: 'r1', content: [...content] }, { fetchFn, audit: vi.fn() });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('não envia texto isolado, nem fotos com a opção desligada', async () => {
+    process.env.OPENAI_API_KEY = 'synthetic';
+    process.env.AI_PROVIDER = 'openai';
+    const deps = { fetchFn: vi.fn(), audit: vi.fn() };
+    await callLLM({ purpose: 'photo_classify', reportId: 'r1', content: [{ type: 'text', text: 'dados' }] }, deps);
+    process.env.AI_ENABLED = 'false';
+    await callLLM({ purpose: 'photo_classify', reportId: 'r1', content: [...content] }, deps);
+    expect(deps.fetchFn).not.toHaveBeenCalled();
+  });
 
   it('anthropic (default): parseia content[] e audita ai_call com provider=anthropic', async () => {
     process.env['ANTHROPIC_API_KEY'] = 'k';
     const audits: AuditCall[] = [];
     const text = await callLLM(
-      { purpose: 'ai_review', reportId: 'r1', content: [{ type: 'text', text: 'oi' }] },
+      { purpose: 'photo_classify', reportId: 'r1', content: [...content] },
       {
         fetchFn: fakeFetch(true, { content: [{ type: 'text', text: 'resp-anthropic' }] }),
         audit: async (reportId, payload) => { audits.push({ reportId, payload }); },
@@ -39,7 +58,7 @@ describe('callLLM — multi-provedor (010/T-006, CA-006)', () => {
     process.env['OPENAI_API_KEY'] = 'k';
     const audits: AuditCall[] = [];
     const text = await callLLM(
-      { purpose: 'photo_classify', reportId: 'r2', content: [{ type: 'text', text: 'oi' }] },
+      { purpose: 'photo_classify', reportId: 'r2', content: [...content] },
       {
         fetchFn: fakeFetch(true, { choices: [{ message: { content: 'resp-openai' } }] }),
         audit: async (reportId, payload) => { audits.push({ reportId, payload }); },
@@ -53,7 +72,7 @@ describe('callLLM — multi-provedor (010/T-006, CA-006)', () => {
     process.env['ANTHROPIC_API_KEY'] = 'k';
     const audits: AuditCall[] = [];
     const text = await callLLM(
-      { purpose: 'ai_review', reportId: null, content: [] },
+      { purpose: 'photo_classify', reportId: null, content: [...content] },
       { fetchFn: fakeFetch(false, {}), audit: async (reportId, payload) => { audits.push({ reportId, payload }); } },
     );
     expect(text).toBeNull();
@@ -61,21 +80,21 @@ describe('callLLM — multi-provedor (010/T-006, CA-006)', () => {
     expect(audits[0]!.payload['error']).toBeTruthy();
   });
 
-  it('sem API key do provedor: null + audita (nunca lança — RNF-06)', async () => {
+  it('sem chave não tenta nem registra chamada ao provedor', async () => {
     process.env['AI_PROVIDER'] = 'openai'; // sem OPENAI_API_KEY
     const audits: AuditCall[] = [];
     const text = await callLLM(
-      { purpose: 'x', reportId: null, content: [] },
+      { purpose: 'photo_classify', reportId: null, content: [...content] },
       { audit: async (reportId, payload) => { audits.push({ reportId, payload }); } },
     );
     expect(text).toBeNull();
-    expect(audits[0]!.payload['ok']).toBe(false);
+    expect(audits).toEqual([]);
   });
 
   it('GPT-5.5 envia max_completion_tokens e esforço compatível, sem max_tokens', async () => {
     process.env.AI_PROVIDER = 'openai'; process.env.OPENAI_API_KEY = 'synthetic'; process.env.AI_MODEL = 'gpt-5.5';
     let body: Record<string, unknown> = {};
-    await callLLM({ purpose: 'test', reportId: null, content: [], maxTokens: 2048 }, {
+    await callLLM({ purpose: 'photo_classify', reportId: null, content: [...content], maxTokens: 2048 }, {
       fetchFn: (async (_url, init) => { body = JSON.parse(String(init?.body)); return { ok: true, json: async () => ({ choices: [{ message: { content: '[]' } }] }) } as Response; }),
       audit: async () => {},
     });
@@ -87,9 +106,9 @@ describe('callLLM — multi-provedor (010/T-006, CA-006)', () => {
     process.env.ANTHROPIC_API_KEY = 'synthetic';
     const payloads: Record<string, unknown>[] = [];
     const audit = async (_id: string | null, payload: Record<string, unknown>) => { payloads.push(payload); };
-    expect(await callLLM({ purpose: 'x', reportId: null, content: [] }, { fetchFn: fakeFetch(true, { content: [] }), audit })).toBeNull();
+    expect(await callLLM({ purpose: 'photo_classify', reportId: null, content: [...content] }, { fetchFn: fakeFetch(true, { content: [] }), audit })).toBeNull();
     expect(payloads[0]).toMatchObject({ ok: false, error: 'empty_response' });
-    await callLLM({ purpose: 'x', reportId: null, content: [] }, { fetchFn: async () => { throw new Error('secret-url-and-key'); }, audit });
+    await callLLM({ purpose: 'photo_classify', reportId: null, content: [...content] }, { fetchFn: async () => { throw new Error('secret-url-and-key'); }, audit });
     expect(payloads[1]).toMatchObject({ ok: false, error: 'request_failed' });
     expect(JSON.stringify(payloads)).not.toContain('secret-url-and-key');
   });

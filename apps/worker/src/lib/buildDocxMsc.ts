@@ -11,18 +11,14 @@ import {
   formatNumberWithDecimals,
   isMscAffirmative,
   isMscRobOnly,
+  mscUnreported,
+  type MscTimeLogRow,
   type FieldValue,
   type NumberFormatMap,
 } from '@naabsa/core';
 import { fitPhotoSize } from './msc-photo-layout';
 
-export interface TimeLogRow {
-  event: string;
-  date: string | null;
-  start: string | null;
-  flag: string | null;
-  end: string | null;
-}
+export type TimeLogRow = MscTimeLogRow;
 export interface DocxInputMsc {
   data: Record<string, FieldValue>;
   numberFormats?: NumberFormatMap;
@@ -482,6 +478,38 @@ function alignSurveyorFigures(doc: XmlDocument): void {
     );
   }
 }
+function percentageNotApplicable(data: Record<string, FieldValue>): boolean {
+  const total = Object.hasOwn(data, 'flowmeter_surveyor_total')
+    ? data['flowmeter_surveyor_total'] : data['flowmeter_total'];
+  return total === 0 && !Object.hasOwn(data, 'consumption_flowmeter_percentage');
+}
+
+/** Substituir apenas o intervalo do campo vazio, inclusive a unidade que o acompanha. */
+function markUnreported(doc: XmlDocument, data: Record<string, FieldValue>): void {
+  const missing = mscUnreported(data);
+  const noPercentage = percentageNotApplicable(data);
+  if (!missing.length && !noPercentage) return;
+  for (const paragraph of all(doc, 'w:p')) {
+    const nodes = all(paragraph, 'w:t');
+    const full = nodes.map(node => node.textContent ?? '').join('');
+    if (noPercentage && full.endsWith('{consumption_flowmeter_percentage} %')) {
+      const at = full.indexOf('{consumption_flowmeter_percentage}');
+      replaceTextSpan(doc, nodes, at, full.length - at, 'N/A');
+    }
+    for (const field of missing) {
+      if (field === 'last_discharge_date') {
+        const at = full.indexOf('From {last_discharge_date_month}');
+        const end = full.indexOf('up to {survey_date_month');
+        if (at >= 0 && end > at)
+          replaceTextSpan(doc, nodes, at, end - at, 'Start date not reported, ');
+      } else {
+        const at = full.indexOf(`{${field}`);
+        if (at >= 0) replaceTextSpan(doc, nodes, at, full.length - at, 'Not reported');
+      }
+    }
+  }
+}
+
 function normalizeMissingDates(
   doc: XmlDocument,
   values: Record<string, string>,
@@ -524,21 +552,24 @@ function fillTimeLog(doc: XmlDocument, input: DocxInputMsc): void {
   property(doc, header, 'w:trPr', 'w:tblHeader');
   property(doc, header, 'w:trPr', 'w:cantSplit');
   for (const row of original.slice(1)) remove(row);
-  const compact = input.timeLogRows.length <= 12;
+  const rows = input.timeLogRows.length ? input.timeLogRows : [
+    { event: 'Not reported', date: null, start: null, end: null, flag: null },
+  ];
+  const compact = rows.length <= 12;
   for (const p of all(header, 'w:p'))
     property(
       doc,
       p,
       'w:pPr',
       'w:keepNext',
-      compact && input.timeLogRows.length > 0,
+      compact,
     );
-  for (const [i, row] of input.timeLogRows.entries()) {
+  for (const [i, row] of rows.entries()) {
     const clone = (original[i + 1] ?? original[1])!.cloneNode(true);
     const index = original[i + 1] ? i + 1 : 1;
     const entries = {
       event: row.event,
-      date: shortDate(row.date),
+      date: row.date ? shortDate(row.date) : '',
       start: row.start ?? '',
       flag: row.flag ?? '',
       end: row.end ?? '',
@@ -560,7 +591,7 @@ function fillTimeLog(doc: XmlDocument, input: DocxInputMsc): void {
           p,
           'w:pPr',
           'w:keepNext',
-          compact && i < input.timeLogRows.length - 1,
+          compact && i < rows.length - 1,
         );
     }
     property(doc, clone, 'w:trPr', 'w:cantSplit');
@@ -579,7 +610,8 @@ export const MSC_ROB_ONLY_BLANK =
  * as mesmas de `optionalSections` e da frase de atualização de registros.
  */
 export function mscModelConditions(data: Record<string, FieldValue>): string[] {
-  const conditions: string[] = [];
+  const conditions = mscUnreported(data).map(name => `unreported_${name}`);
+  if (percentageNotApplicable(data)) conditions.push('percentage_not_applicable');
   if (affirmative(data['last_attendance'])) conditions.push('last_attendance');
   if (!isMscRobOnly(data)) conditions.push('sludge');
   if (affirmative(data['logbook_updated']) || affirmative(data['vrs_updated']))
@@ -994,6 +1026,7 @@ export async function buildReportDocxMsc(input: DocxInputMsc): Promise<Buffer> {
   const timeLogTexts = new Set(
     all(ancestor(bookmark(doc, 'msc_time_log'), 'w:tbl'), 'w:t'),
   );
+  markUnreported(doc, input.data);
   normalizeMissingDates(doc, values);
   if (Object.hasOwn(values, 'sludge_pumping_rate')) insertPumpingRate(doc);
   alignSurveyorFigures(doc);

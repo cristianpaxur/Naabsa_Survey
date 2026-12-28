@@ -10,14 +10,10 @@
  */
 import { createClient } from '@/lib/supabase/server';
 import { audit } from '@/lib/audit';
-import { mergeReviewIssues, type AiReviewState } from '@/lib/ai-review';
-import { pendingExtractionIssues } from '@naabsa/core/review-policy';
-import { requestAiReview } from '@/lib/request-ai-review';
-import { resolveEffectiveNumberFormats } from '@/lib/effective-values';
 import { loadReportSourceData } from '@/lib/report-source';
 import { resolveDisplayDecimals, type NumberFormatMap } from '@naabsa/core/number-format';
 import {
-  validate,
+  reviewIssues,
   resolveReportData,
   collectFields,
   isTimeValue,
@@ -31,7 +27,6 @@ import {
 export type SetOverrideResult =
   | {
       issues: Issue[];
-      aiReview: AiReviewState | null;
       revision: number;
       savedField?: { value: FieldValue; displayDecimals?: number; isOverride: boolean };
     }
@@ -53,7 +48,6 @@ interface ReportRow {
   extracted_number_formats: NumberFormatMap | null;
   operator_number_formats: NumberFormatMap | null;
   extraction_issues: Issue[] | null;
-  ai_review: AiReviewState | null;
   data_revision: number;
   spec: ReportSpec;
 }
@@ -65,7 +59,7 @@ async function fetchReport(
   const { data } = await supabase
     .from('reports')
     .select(
-      'id, status, variant, spreadsheet_path, extracted_data, operator_overrides, extracted_number_formats, operator_number_formats, extraction_issues, ai_review, data_revision, report_specs!reports_spec_id_fkey(spec)',
+      'id, status, variant, spreadsheet_path, extracted_data, operator_overrides, extracted_number_formats, operator_number_formats, extraction_issues, data_revision, report_specs!reports_spec_id_fkey(spec)',
     )
     .eq('id', reportId)
     .single();
@@ -83,7 +77,6 @@ async function fetchReport(
     extracted_number_formats: NumberFormatMap | null;
     operator_number_formats: NumberFormatMap | null;
     extraction_issues: Issue[] | null;
-    ai_review: AiReviewState | null;
     data_revision: number;
     report_specs: { spec: ReportSpec } | { spec: ReportSpec }[] | null;
   };
@@ -107,7 +100,6 @@ async function fetchReport(
     extracted_number_formats: raw.extracted_number_formats,
     operator_number_formats: raw.operator_number_formats,
     extraction_issues: raw.extraction_issues,
-    ai_review: raw.ai_review,
     data_revision: raw.data_revision,
     spec,
   };
@@ -173,7 +165,7 @@ export async function setOverride(
     .from('reports')
     .update({ operator_overrides: newOverrides, operator_number_formats: newFormats } as never)
     .eq('id', reportId).eq('status', 'in_review').eq('data_revision', report.data_revision)
-    .select('data_revision, ai_review, extraction_issues').maybeSingle();
+    .select('data_revision, extraction_issues').maybeSingle();
 
   if (updateError) {
     return { error: 'Falha ao gravar o override.' };
@@ -202,18 +194,10 @@ export async function setOverride(
     extracted,
     newOverrides,
   );
-  const latest = updated as unknown as { data_revision: number; ai_review: AiReviewState | null; extraction_issues: Issue[] | null };
-  const numberFormats = resolveEffectiveNumberFormats(
-    report.spec, report.variant, report.extracted_number_formats ?? {}, newFormats, newOverrides, extracted,
-  );
-  const issues = mergeReviewIssues(
-    validate(effective, report.spec, report.variant),
-    latest.extraction_issues, effective, report.extracted_data, latest.ai_review, numberFormats,
-    { reportType: report.spec.report_type, overrides: newOverrides },
-  );
-
+  const latest = updated as unknown as { data_revision: number; extraction_issues: Issue[] | null };
+  const issues = reviewIssues(effective, report.spec, report.variant, latest.extraction_issues, newOverrides);
   return {
-    issues, aiReview: latest.ai_review, revision: latest.data_revision,
+    issues, revision: latest.data_revision,
     savedField: {
       value: effective[field] ?? null,
       displayDecimals: resolveDisplayDecimals(field, fieldDef[1], report.extracted_number_formats ?? {}, newFormats, newOverrides),
@@ -222,7 +206,7 @@ export async function setOverride(
   };
 }
 
-/** Polling lê só avisos/estado: não substitui entradas que o operador está editando. */
+/** Permite consultar as regras vigentes sem gravar dados nem acionar a fila. */
 export async function getReviewStatus(reportId: string): Promise<SetOverrideResult> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -232,28 +216,10 @@ export async function getReviewStatus(reportId: string): Promise<SetOverrideResu
   const extracted = report.source_data;
   const overrides = report.operator_overrides ?? {};
   const effective = resolveReportData(report.spec, report.variant, extracted, overrides);
-  const numberFormats = resolveEffectiveNumberFormats(
-    report.spec, report.variant, report.extracted_number_formats ?? {},
-    report.operator_number_formats ?? {}, report.operator_overrides ?? {}, extracted,
-  );
   return {
-    issues: mergeReviewIssues(
-      validate(effective, report.spec, report.variant),
-      report.extraction_issues, effective, report.extracted_data, report.ai_review, numberFormats,
-      { reportType: report.spec.report_type, overrides },
-    ),
-    aiReview: report.ai_review, revision: report.data_revision,
+    issues: reviewIssues(effective, report.spec, report.variant, report.extraction_issues, overrides),
+    revision: report.data_revision,
   };
-}
-
-export async function retryAiReview(reportId: string): Promise<{ ok: true } | { error: string }> {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: 'Sessão expirada. Faça login novamente.' };
-  const report = await fetchReport(supabase, reportId);
-  if (!report || !['extracted', 'in_review'].includes(report.status)) return { error: 'Relatório indisponível para revisão.' };
-  try { await requestAiReview(reportId); return { ok: true }; }
-  catch { return { error: 'Não foi possível solicitar a revisão por IA. Tente novamente.' }; }
 }
 
 // ── confirmData ─────────────────────────────────────────────────────────────
@@ -288,10 +254,7 @@ export async function confirmData(
     extracted,
     overrides,
   );
-  const extraction = report.spec.report_type === 'bqs'
-    ? pendingExtractionIssues(report.extraction_issues, overrides)
-    : [];
-  const hasErrors = [...extraction, ...validate(effective, report.spec, report.variant)]
+  const hasErrors = reviewIssues(effective, report.spec, report.variant, report.extraction_issues, overrides)
     .some((issue) => issue.level === 'error');
   if (hasErrors) {
     return {

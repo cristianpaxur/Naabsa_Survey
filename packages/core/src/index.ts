@@ -15,6 +15,7 @@ export * from './spec-schema';
 export * from './extractor';
 export * from './document-builder';
 export * from './draft-survey-intermediate';
+export * from './draft-survey-operation';
 export * from './draft-survey-sheet-images';
 export {
   serializePhotoAssignments,

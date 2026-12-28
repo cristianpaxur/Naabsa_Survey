@@ -1,13 +1,8 @@
 import { afterAll, expect, it, vi } from 'vitest';
 
 const runtime = vi.hoisted(() => ({ handlers: new Map<string, (jobs: any[]) => Promise<void>>(), updates: [] as { name: string; options: unknown }[] }));
-const review = vi.hoisted(() => vi.fn());
 vi.mock('./lib/env', () => ({ validateEnv: () => {} }));
 vi.mock('./lib/heartbeat', () => ({ startWorkerHeartbeat: async () => () => {} }));
-vi.mock('./jobs/aiReview', () => ({ AI_REVIEW_QUEUE: 'ai_review', aiReview: review }));
-// O alvo é o registro/callback real de ai_review. Importar builders, Sharp,
-// ExcelJS e Playwright dos outros jobs tornava este teste dependente do custo
-// de carregar toda a aplicação, especialmente durante a suíte paralela.
 vi.mock('./jobs/processPhoto', () => ({ processPhoto: vi.fn(), markPhotoError: vi.fn() }));
 vi.mock('./jobs/generatePdf', () => ({
   generatePdf: vi.fn(), GENERATE_PDF_QUEUE: 'generate_pdf', GENERATE_PDF_CONCURRENCY: 1, GENERATE_PDF_RETRY_LIMIT: 1,
@@ -49,14 +44,12 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 
-it('handler real mantém retry na fila, repassa tentativa e não engole falha de infraestrutura', async () => {
+it('oferece classificação de fotos e geração de documentos sem consumir a fila antiga de análise de dados', async () => {
   vi.stubEnv('WORKER_SMOKE', '0');
+  vi.stubEnv('AI_ENABLED', 'true');
   await import('./index');
-  await vi.waitFor(() => expect(runtime.handlers.has('ai_review')).toBe(true));
-  const handler = runtime.handlers.get('ai_review')!;
-  const payload = { reportId: 'r1', runId: 'run1', dataRevision: 2 };
-  review.mockRejectedValueOnce(new Error('internal secret transport error'));
-  await expect(handler([{ id: 'job1', retryCount: 1, data: payload }])).rejects.toThrow('Falha de infraestrutura durante a revisão por IA.');
-  expect(review).toHaveBeenCalledWith(payload, {}, { jobId: 'job1', attempt: 1 });
-  expect(runtime.updates).toContainEqual({ name: 'ai_review', options: { retryLimit: 1, retryDelay: 5, retryBackoff: true } });
+  await vi.waitFor(() => expect(runtime.handlers.has('classify_photos')).toBe(true));
+  expect(runtime.handlers.has('build_working_docx')).toBe(true);
+  expect(runtime.handlers.has('generate_pdf')).toBe(true);
+  expect(runtime.handlers.has('ai_review')).toBe(false);
 });

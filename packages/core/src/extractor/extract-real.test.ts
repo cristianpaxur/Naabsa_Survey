@@ -21,6 +21,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { validateSpec } from '../spec-schema/validateSpec';
 import { runExtraction } from './pipeline';
+import { collectFields } from './extract';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturesRoot = join(here, '../../../../tests/fixtures');
@@ -41,6 +42,47 @@ beforeAll(async () => {
 });
 
 describe('CA-007b — extração limpa da planilha real Draft Survey', () => {
+  it.each([
+    ['  INNER   ANCHORAGE ', null, 'Inner Anchorage'],
+    [null, 'Inner Anchorage', null],
+    ['Starboard Side', 'PASA', 'Starboard'],
+  ])('reconhece C31=%s, C6=%s em specs anteriores e deixa revisar a posição', async (side, terminal, expected) => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(xlsxPath);
+    const cover = wb.getWorksheet('Capa')!;
+    cover.getCell('C31').value = side;
+    cover.getCell('C6').value = terminal;
+    if (expected !== 'Starboard') cover.getCell('C7').value = null;
+    const result = runExtraction(wb, spec.spec);
+    expect(result.issues.filter(i => ['terminal', 'shed', 'berthing_side'].includes(i.field))).toEqual([]);
+    expect(result.data.berthing_side).toEqual(expected);
+    const field = collectFields(spec.spec, 'loading').find(([key]) => key === 'berthing_side')?.[1];
+    expect(field?.type === 'enum' && field.options).toContain('Inner Anchorage');
+  });
+
+  it('impede que um bordo irreconhecível só seja descoberto na abertura do Word', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(xlsxPath);
+    wb.getWorksheet('Capa')!.getCell('C31').value = 'Outro';
+    expect(runExtraction(wb, spec.spec).issues).toContainEqual(expect.objectContaining({
+      field: 'berthing_side', origin: 'validation', level: 'error',
+    }));
+  });
+
+  it('lê uma terceira parte em DS FINAL e avisa quando há participante sem número', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(xlsxPath);
+    const final = wb.getWorksheet('DS FINAL')!;
+    final.getCell('J49').value = 'N/I';
+    final.getCell('B51').value = "Buyer's Surveyor";
+    final.getCell('J51').value = 30181.124;
+    const result = runExtraction(wb, spec.spec);
+    expect(result.tables.fin_figures_acting_as?.[3]?.[8]).toBe(30181.124);
+    expect(result.issues).toContainEqual(expect.objectContaining({
+      cell: 'J49', origin: 'extraction', level: 'warning',
+    }));
+  });
+
   it('spec real é aceito pelo validateSpec', () => {
     const result = validateSpec(JSON.parse(readFileSync(specPath, 'utf-8')) as unknown);
     expect(result.valid).toBe(true);

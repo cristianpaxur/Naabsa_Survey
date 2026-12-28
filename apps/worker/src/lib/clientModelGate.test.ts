@@ -33,7 +33,7 @@ import {
   clientModelFor,
   loadClientModel,
 } from './clientModelGate';
-import { documentDefects, type DocumentParagraph, type ModelText } from './modelTextFidelity';
+import { documentDefects, documentParagraphs, type DocumentParagraph, type ModelText } from './modelTextFidelity';
 
 /**
  * Prova por mutação: com `template.mutate` ligado, o builder do BQS lê o
@@ -342,6 +342,32 @@ describe('MSC — trava com a planilha real', () => {
     expect(blocking(data)).toEqual([]);
     const { docx, conditions } = await build(data);
     expect(() => assertClientModelDocument(docx, 'msc', conditions)).not.toThrow();
+  });
+
+  it('aceita apenas as ausências opcionais do MSC e exibe N/A com divisor zero', async () => {
+    const optional = [
+      'purifier_temp', 'purifier_flow', 'purifier_bowl_freq', 'temp_storage_infrared',
+      'temp_service', 'temp_do', 'temp_engine_room', 'temp_sea_water',
+      'last_discharge_date', 'retained_after_last_discharge',
+    ];
+    const { spec, data, build, blocking } = await report('msc', null, {
+      ...COMPLETE.msc, ...Object.fromEntries(optional.map(name => [name, null])),
+      consumption_surveyor: 0, flowmeter_total: 0,
+    });
+    expect(blocking(data)).toEqual([]);
+    const issues = validate(data, spec, null);
+    for (const field of optional)
+      expect(issues).toContainEqual(expect.objectContaining({ field, level: 'warning' }));
+    const { docx, conditions } = await build(data);
+    const text = documentParagraphs(docx).map(p => p.text).join('\n');
+    expect(text).toMatch(/Period: Start date not reported, up to [A-Z]/);
+    expect(text).toMatch(/0\.000\s+mt or N\/A/);
+    expect(text).not.toMatch(/Not reported\s*(°C|m³|minutes)|N\/A %/);
+    expect(text.match(/Not reported/g)?.length).toBeGreaterThanOrEqual(9);
+    assertClientModelDocument(docx, 'msc', conditions);
+    const broken = await build({ ...data, flowmeter_difference: null, captain: null });
+    expect(clientModelDefects(broken.docx, 'msc', broken.conditions).missingData.length).toBeGreaterThanOrEqual(2);
+    expect(clientModelDefects(docx, 'msc', ['sludge']).missingText.length).toBeGreaterThan(0);
   });
 
   it('último atendimento avisa na revisão que a tabela vai em branco', async () => {

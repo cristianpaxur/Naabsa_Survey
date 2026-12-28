@@ -1,18 +1,14 @@
 /**
  * Campos que o Word anotado do cliente imprime (Draft Survey, MSC e BQS v5).
  *
- * Vazios, eles sairiam no documento como "—" ou em branco — e o documento não
- * chegaria pronto ao editor. Aqui viram erro bloqueante na revisão dos dados;
- * o worker confere o Word montado de novo antes de abri-lo no editor
- * (`apps/worker/src/lib/clientModelGate.ts`).
- *
- * As listas vêm das anotações do Word do cliente e do template de cada tipo:
- * cada campo listado, removido sozinho, faz o documento montado deixar de
- * conferir com o modelo (teste `clientModelGate.test.ts`).
+ * A revisão e a conferência do Word usam as mesmas condições. Quando uma
+ * medição opcional do MSC falta, avisamos e identificamos a ausência no Word.
+ * Os campos indispensáveis continuam bloqueando a aprovação.
  */
 import type { FieldDef, FieldValue, Issue, ReportSpec } from '../types';
 import { collectFields } from './extract';
 import { hasDraftSurveyIntermediate } from '../draft-survey-intermediate';
+import { draftPosition, isInnerAnchorage } from '../draft-survey-operation';
 
 const DRAFT_READINGS = [
   'fwd_mean',
@@ -29,8 +25,6 @@ const DRAFT_FIGURES = ['fig_shore_scale', 'fig_naabsa', 'fig_diff_mt', 'fig_diff
 const DRAFT_ALWAYS = [
   'ref',
   'port',
-  'terminal',
-  'shed',
   'cargo',
   'discharging_port',
   'vessel_name',
@@ -49,7 +43,6 @@ const DRAFT_ALWAYS = [
   'summer_dwt',
   'captain',
   'chief_officer',
-  'berthing_side',
   'client',
   'operator',
   'initial_date',
@@ -85,6 +78,25 @@ const DRAFT_WHEN_NONZERO: [value: string, detail: string][] = [
   ['fin_deflection', 'fin_deflection_type'],
 ];
 
+/** Somente estes dados opcionais do MSC admitem “Not reported”. */
+export const MSC_OPTIONAL_MEASUREMENTS = [
+  'purifier_temp',
+  'purifier_flow',
+  'purifier_bowl_freq',
+  'temp_storage_infrared',
+  'temp_service',
+  'temp_do',
+  'temp_engine_room',
+  'temp_sea_water',
+  'last_discharge_date',
+  'retained_after_last_discharge',
+] as const;
+
+export function mscUnreported(data: Record<string, FieldValue>): string[] {
+  return MSC_OPTIONAL_MEASUREMENTS.filter(name =>
+    blank(data[name]) && !(name === 'retained_after_last_discharge' && isMscRobOnly(data)));
+}
+
 const MSC_ALWAYS = [
   'appointed_service',
   'vessel_name',
@@ -109,15 +121,6 @@ const MSC_ALWAYS = [
   'captain',
   'chief_engineer',
   'surveyed_by',
-  'purifier_temp',
-  'purifier_flow',
-  'purifier_bowl_freq',
-  'temp_storage_infrared',
-  'temp_service',
-  'temp_do',
-  'temp_engine_room',
-  'temp_sea_water',
-  'last_discharge_date',
   'consumption_surveyor',
   'flowmeter_logbook_total',
   'flowmeter_total',
@@ -129,7 +132,6 @@ const MSC_GRADE = ['', '_surveyor', '_vrs', '_difference', '_percentage'];
 const MSC_SLUDGE = [
   'sludge_surveyor',
   'sludge_berthing',
-  'retained_after_last_discharge',
   'sludge_generated_chief',
   'consumption_chief',
   'sludge_rate_chief',
@@ -271,6 +273,7 @@ export function clientModelRequiredFields(
 ): string[] {
   if (spec.report_type === 'draft_survey') {
     const names = [...DRAFT_ALWAYS];
+    if (!isInnerAnchorage(data)) names.push('terminal', 'shed', 'berthing_side');
     if (hasDraftSurveyIntermediate(data)) names.push(...DRAFT_INTERMEDIATE);
     for (const [value, detail] of DRAFT_WHEN_NONZERO) {
       const amount = data[value];
@@ -318,7 +321,20 @@ export function validateClientModelFields(
   const required = new Set(clientModelRequiredFields(data, spec));
   if (!required.size) return [];
   const issues: Issue[] = [];
+  const unreported = spec.report_type === 'msc' ? mscUnreported(data) : [];
   for (const [name, field] of collectFields(spec, variant, data)) {
+    if (!field.required && unreported.includes(name)) {
+      issues.push({
+        field: name, cell: field.cell, level: 'warning', origin: 'validation',
+        message: `${field.label} sem informação em ${fieldSource(field, spec)}. Confira o dado ou mantenha “Not reported” no Word.`,
+      });
+    }
+    if (name === 'berthing_side' && required.has(name) && !blank(data[name]) && !draftPosition(data[name])) {
+      issues.push({
+        field: name, cell: field.cell, level: 'error', origin: 'validation',
+        message: `Posição não reconhecida em ${fieldSource(field, spec)}. Escolha Port Side, Starboard ou Inner Anchorage.`,
+      });
+    }
     if (!required.has(name) || field.required || !blank(data[name])) continue;
     issues.push({
       field: name,

@@ -29,6 +29,7 @@ import {
   isDraftSurveyIntermediateField,
 } from '../draft-survey-intermediate';
 import { resolveFieldValue } from '../resolveFieldValue';
+import { DRAFT_SURVEY_POSITIONS, draftPosition, partyFigure } from '../draft-survey-operation';
 import {
   coerceField,
   isEmptyCell,
@@ -186,7 +187,9 @@ export function extract(
     }
     const cell = ws.getCell(resolved.address);
     const raw = normalizeWorksheetCell(cell);
-    const res = coerceField(raw, field, { date1904 });
+    const position = spec.report_type === 'draft_survey' && name === 'berthing_side'
+      ? draftPosition(raw) : null;
+    const res = coerceField(position ?? raw, field, { date1904 });
     data[name] = res.value;
     if (field.type === 'number' && typeof res.value === 'number') {
       const decimals = inferExcelDisplayDecimals(cell.numFmt, res.value);
@@ -195,7 +198,8 @@ export function extract(
         data[name] = excelPercentToPoints(res.value, cell.numFmt);
       }
     }
-    if (res.error !== undefined) {
+    // A posição é validada com o terminal depois da extração e em cada edição.
+    if (res.error !== undefined && !(spec.report_type === 'draft_survey' && name === 'berthing_side')) {
       issues.push({
         field: name,
         cell: resolved.address,
@@ -485,6 +489,13 @@ function configuredFields(
     const block = spec.source.by_variant?.[variant];
     if (block) entries.push(...Object.entries(block.fields));
   }
+  // Também vale para relatórios com a spec congelada antes do suporte ao fundeio.
+  if (spec.report_type === 'draft_survey') {
+    const position = entries.find(([name]) => name === 'berthing_side');
+    if (position?.[1].type === 'enum') {
+      position[1] = { ...position[1], label: 'Bordo ou fundeadouro', options: [...DRAFT_SURVEY_POSITIONS] };
+    }
+  }
   return entries;
 }
 
@@ -590,13 +601,25 @@ function extractTables(
     }
 
     const { startCol, startRow, endCol, endRow } = bounds;
+    const acting = spec.report_type === 'draft_survey' &&
+      /^(?:int|fin)_figures_acting_as$/.test(tableDef.id) && startCol === 2 && endCol >= 10;
+    // Algumas versões têm uma terceira parte logo após o intervalo da spec.
+    // Não consumir a linha seguinte se for um rodapé ou outro bloco.
+    const hasThird = acting && endRow === startRow + 2 &&
+      /\bsurveyor\s*$/i.test(String(normalizeWorksheetCell(ws.getCell(endRow + 1, startCol)) ?? ''));
     const matrix: FieldValue[][] = [];
 
-    for (let r = startRow; r <= endRow; r++) {
+    for (let r = startRow; r <= endRow + Number(hasThird); r++) {
       const row: FieldValue[] = [];
       for (let c = startCol; c <= endCol; c++) {
         const raw = normalizeWorksheetCell(ws.getCell(r, c));
         row.push(rawToFieldValue(raw));
+      }
+      if (acting && r > startRow && row[0] && partyFigure(row[8]) === null) {
+        issues.push({
+          origin: 'extraction', level: 'warning', field: tableDef.id, cell: `J${r}`,
+          message: `${tableDef.sheet}!J${r} sem quantidade válida. ${row[0]} será citado sem uma linha de tonelagem. Para incluir o peso, corrija a planilha e substitua o arquivo.`,
+        });
       }
       matrix.push(row);
     }

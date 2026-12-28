@@ -40,7 +40,7 @@ export interface BaseFieldDef {
   section: string;
   /** Sufixo de exibição no PDF (ex.: "m", "mt", "MT", "°", "cm"). */
   unit?: string;
-  /** `false` para campos derivados que não devem ser avaliados pela IA. */
+  /** Compatibilidade com specs congeladas. A análise de campos é sempre local. */
   ai_review?: boolean;
   required?: boolean;
   /** Validações numéricas/derivadas por campo. */
@@ -214,21 +214,6 @@ export interface Issue {
   level: IssueLevel;
   message: string;
   origin: IssueOrigin;
-  /**
-   * Aviso de IA: afirmação que o código verificou contra o valor real
-   * (ver `review-policy.ts`). Aviso de IA sem `claim` não é exibido.
-   */
-  claim?: AiRangeClaim;
-}
-
-/**
- * Única afirmação aceita da IA: o valor numérico está muito fora da faixa
- * plausível `[min, max]` (0 < min < max) — erro de ordem de grandeza.
- */
-export interface AiRangeClaim {
-  tipo: 'faixa';
-  min: number;
-  max: number;
 }
 
 /** Valor efetivo de um campo após coerção (serializável em JSONB). */

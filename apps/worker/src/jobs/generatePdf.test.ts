@@ -55,7 +55,6 @@ vi.mock('../lib/documentLayoutQa', () => ({
     ok: true,
     pageCount: 1,
     blankPages: [],
-    aiRequestedSmallerPhotos: false,
   }),
 }));
 

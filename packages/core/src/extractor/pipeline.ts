@@ -8,6 +8,7 @@ import type ExcelJS from 'exceljs';
 import type { ReportSpec, ExtractionResult, Issue } from '../types';
 import { extract, resolveVariant } from './extract';
 import { validate } from './validate';
+import { readMscTimeLog } from './msc-time-log';
 
 const BLOCKING_FIELDS = new Set(['__sheet__', '__fingerprint__']);
 
@@ -41,6 +42,9 @@ export function runExtraction(
       issues,
     };
   }
+
+  if (spec.report_type === 'msc' && spec.source.tables?.some(t => t.id === 'time_log'))
+    issues.push(...readMscTimeLog(workbook).issues);
 
   const validationIssues = validate(ext.data, spec, effectiveVariant);
   return {

@@ -7,9 +7,9 @@
  * falha (CA-006). Falha nunca propaga (retorna null) para a IA jamais bloquear o
  * fluxo (RNF-06).
  *
- * RF-38: o CHAMADOR envia apenas dados extraídos + metadados e fotos PROCESSADAS —
- * nunca a planilha bruta nem fotos originais.
+ * Apenas a classificação de fotos processadas pode chamar o provedor.
  */
+import { photoAiProblems } from './env';
 import { getServiceClient } from './supabase';
 
 const AI_TIMEOUT_MS = 20_000;
@@ -24,7 +24,7 @@ export type AiProvider = 'anthropic' | 'openai';
 /** IA ligada? (flag por env; off por padrão — RNF-06). */
 export function isAiEnabled(): boolean {
   const v = (process.env['AI_ENABLED'] ?? '').trim().toLowerCase();
-  return v === '1' || v === 'true' || v === 'on';
+  return ['1', 'true', 'on'].includes(v) && photoAiProblems().length === 0;
 }
 
 /** Provedor escolhido por env (default anthropic). */
@@ -44,7 +44,7 @@ export type AiContentBlock =
   | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } };
 
 export interface AiCallInput {
-  purpose: string; // finalidade p/ auditoria (ex.: 'ai_review', 'photo_classify')
+  purpose: 'photo_classify';
   reportId: string | null;
   system?: string;
   content: AiContentBlock[];
@@ -140,6 +140,10 @@ async function callOpenAIProvider(model: string, input: AiCallInput, doFetch: ty
  * SEMPRE audita `ai_call` (com provedor + modelo). Nunca lança.
  */
 export async function callLLM(input: AiCallInput, deps: AiDeps = {}): Promise<string | null> {
+  if (input.purpose !== 'photo_classify' || !isAiEnabled() ||
+    !input.content.some(block => block.type === 'image' && block.source.media_type === 'image/jpeg' && block.source.data.length)) {
+    return null;
+  }
   const doFetch = deps.fetchFn ?? fetch;
   const audit = deps.audit ?? defaultAudit;
   const now = deps.now ?? Date.now;

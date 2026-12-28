@@ -755,7 +755,7 @@ describe('buildReportDocxMsc — template values and dynamic content', () => {
   it.each([
     [{ flowmeter_total: 10 }, '—', '—'],
     [{ consumption_surveyor: 8 }, '—', '—'],
-    [{ flowmeter_total: 0, consumption_surveyor: 8 }, '-8.000', '—'],
+    [{ flowmeter_total: 0, consumption_surveyor: 8 }, '-8.000', 'N/A'],
     [
       {
         flowmeter_total: 10,
@@ -794,7 +794,7 @@ describe('buildReportDocxMsc — template values and dynamic content', () => {
         .map(textOf)
         .find((p) => p.includes('mt or'))!;
       expect(line).toContain(
-        `Dif………………….: ${difference} mt or ${percentage} %`,
+        `Dif………………….: ${difference} mt or ${percentage}${percentage === 'N/A' ? '' : ' %'}`,
       );
     },
   );

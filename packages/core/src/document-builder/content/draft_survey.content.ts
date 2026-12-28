@@ -31,6 +31,8 @@ import type { FieldValue } from '../../types';
 import { formatNumberWithDecimals } from '../../number-format';
 import { hasDraftSurveyIntermediate } from '../../draft-survey-intermediate';
 
+import { draftCargo, draftPartyFigures, draftReadingsText, isInnerAnchorage } from '../../draft-survey-operation';
+
 const W = 150;
 const H = 100;
 
@@ -84,14 +86,6 @@ function gradeSection(title: string, tableId: string, matrix: FieldValue[][] | u
   return [heading(3, [text(title)]), dataTable({ tableId, kind: 'grid', rows })];
 }
 
-/** Lado oposto ao de atracação. */
-function sideLabel(berthing: FieldValue | undefined): { berthed: string; opposite: string } {
-  const v = String(berthing ?? '').toLowerCase();
-  if (v.startsWith('star')) return { berthed: 'Starboard side', opposite: 'Port side' };
-  if (v.startsWith('port')) return { berthed: 'Port side', opposite: 'Starboard side' };
-  return { berthed: fmtVal(berthing), opposite: '—' };
-}
-
 /** Texto em negrito (rótulo das subseções e do "Draft readings:"). */
 function bold(s: string): TipTapNode {
   return text(s, [{ type: 'bold' }]);
@@ -124,16 +118,9 @@ function possessiveParty(role: string): string {
  * Rótulo possessivo "X's figures" como no Word.
  */
 function actingAsLines(matrix: FieldValue[][] | undefined): TipTapNode[] {
-  if (!matrix || matrix.length < 2) return [];
-  const out: TipTapNode[] = [];
-  for (let i = 1; i < matrix.length; i++) {
-    const row = matrix[i] ?? [];
-    const role = row[0];
-    const figure = row[8];
-    if (role == null || String(role).trim() === '') continue;
-    out.push(leaderLine({ label: `${possessiveParty(String(role))} figures`, value: fmtMt(figure) }));
-  }
-  return out;
+  return draftPartyFigures(matrix).map(({ role, amount }) =>
+    leaderLine({ label: `${possessiveParty(role)} figures`, value: fmtMt(amount) }),
+  );
 }
 
 // ── Texto por variante ──────────────────────────────────────────────────────
@@ -215,8 +202,7 @@ export function buildDraftSurveyContent(
   }
 
   const hasIntermediate = hasDraftSurveyIntermediate(data);
-  const sides = sideLabel(data['berthing_side']);
-  const draftReadingsBody = `${sides.berthed} from shore, alongside vessel and ${sides.opposite} from boat.`;
+  const draftReadingsBody = draftReadingsText(data);
 
   // ── Capa ──────────────────────────────────────────────────────────────────
   const cover: TipTapNode[] = [
@@ -311,7 +297,7 @@ export function buildDraftSurveyContent(
       text('She called '),
       text(fmtVal(data['port']), [dataField('port')]),
       text(` Port to ${V.verb} a cargo of `),
-      text(fmtVal(data['cargo']), [dataField('cargo')]),
+      text(draftCargo(data['cargo']), [dataField('cargo')]),
       text(` in bulk ${V.boundLoaded} `),
       text(fmtVal(data['discharging_port']), [dataField('discharging_port')]),
       text('.'),
@@ -386,10 +372,12 @@ export function buildDraftSurveyContent(
       return paragraph([
         text(`The ${p.key} Draft Survey was carried out on `),
         text(formatDraftSurveyDate(phaseDate), [dataField(p.dateField)]),
-        text(', upon berthing at '),
-        text(fmtVal(data['terminal']), [dataField('terminal')]),
-        text(' Terminal, shed '),
-        text(fmtVal(data['shed']), [dataField('shed')]),
+        ...(isInnerAnchorage(data) ? [text(', at Inner Anchorage')] : [
+          text(', upon berthing at '),
+          text(fmtVal(data['terminal']), [dataField('terminal')]),
+          text(' Terminal, shed '),
+          text(fmtVal(data['shed']), [dataField('shed')]),
+        ]),
         text(' from '),
         text(fmtTime(startTime), [dataField(p.startField)]),
         text(' up to '),

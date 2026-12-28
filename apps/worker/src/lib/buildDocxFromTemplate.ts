@@ -14,6 +14,10 @@ import { enableDynamicToc } from '@naabsa/core/docx-toc';
 import { numberPagesAfterContents } from '@naabsa/core/docx-page-numbering';
 import sharp from 'sharp';
 import {
+  draftCargo,
+  draftPartyFigures,
+  draftReadingsText,
+  isInnerAnchorage,
   formatDraftSurveyDate,
   formatDraftSurveyEndTimeSuffix,
   formatNumberWithDecimals,
@@ -500,18 +504,6 @@ function mt(raw: FieldValue | undefined): string {
   return typeof raw === 'number' && Number.isFinite(raw) ? `${grouped(raw, 3)} MT` : '—';
 }
 
-function sideLabels(raw: FieldValue | undefined): {
-  berthed: string;
-  opposite: string;
-} {
-  const normalized = String(raw ?? '').toLowerCase();
-  if (normalized.startsWith('star'))
-    return { berthed: 'Starboard side', opposite: 'Port side' };
-  if (normalized.startsWith('port'))
-    return { berthed: 'Port side', opposite: 'Starboard side' };
-  return { berthed: value(raw), opposite: '—' };
-}
-
 function partyNames(rows: string[][]): string[] {
   return rows
     .slice(1)
@@ -527,9 +519,9 @@ function partyNames(rows: string[][]): string[] {
 export function draftSurveyModelConditions(
   input: Pick<DocxInput, 'data' | 'acting'>,
 ): string[] {
-  const parties = (rows: string[][] | undefined) =>
-    (rows ?? []).slice(1, 4).filter((row) => String(row[0] ?? '').trim()).length;
+  const parties = (rows?: string[][]) => draftPartyFigures(rows).length;
   const conditions: string[] = [];
+  if (isInnerAnchorage(input.data)) conditions.push('inner_anchorage');
   const intermediate = hasDraftSurveyIntermediate(input.data);
   if (intermediate) {
     conditions.push('intermediate');
@@ -575,17 +567,8 @@ function figureLines(
     '',
     figureLine('Vessel’s figures', numericField(`${prefix}_fig_vessel`, 3, ' MT', true)),
   ];
-  for (const row of acting.slice(1, 4)) {
-    const role = String(row[0] ?? '').trim();
-    const parsed = row.length > 8 ? Number(row[8]) : Number.NaN;
-    lines.push(
-      role
-        ? figureLine(
-            possessiveFigureLabel(role),
-            Number.isFinite(parsed) ? mt(parsed) : '—',
-          )
-        : '',
-    );
+  for (const { role, amount } of draftPartyFigures(acting)) {
+    lines.push(figureLine(possessiveFigureLabel(role), mt(amount)));
   }
   while (lines.length < 8) lines.push('');
   return lines.slice(0, 8);
@@ -640,8 +623,7 @@ function makeTemplateData(input: DocxInput): Record<string, unknown> {
   const hasIntermediate = hasDraftSurveyIntermediate(data);
   const finalActing = input.acting.final ?? [];
   const intermediateActing = input.acting.intermediate ?? [];
-  const sides = sideLabels(data['berthing_side']);
-  const draftReadings = `${sides.berthed} from shore, alongside vessel and ${sides.opposite} from boat.`;
+  const draftReadings = draftReadingsText(data);
   const intermediateFigures = figureLines(
     'int',
     numericField,
@@ -668,7 +650,10 @@ function makeTemplateData(input: DocxInput): Record<string, unknown> {
     const participants = `jointly with ship’s command${partiesSuffix(acting)} and the undersigned surveyor`;
 
     if (phase === 'initial') {
-      return `The initial Draft Survey was carried out on ${date}, upon berthing at ${value(data['terminal'])} Terminal, shed ${value(data['shed'])} from ${value(startTime)}h up to ${value(endTime)}h${endTimeSuffix} ${participants}.`;
+      const location = isInnerAnchorage(data)
+        ? 'at Inner Anchorage'
+        : `upon berthing at ${value(data['terminal'])} Terminal, shed ${value(data['shed'])}`;
+      return `The initial Draft Survey was carried out on ${date}, ${location} from ${value(startTime)}h up to ${value(endTime)}h${endTimeSuffix} ${participants}.`;
     }
     return `The ${phase} Draft Survey was carried out on ${date}, from ${value(startTime)} up to ${value(endTime)} h${endTimeSuffix} ${participants} to ascertain the total quantity of the cargo ${variant.done} being the following figures disclosed:`;
   };
@@ -687,7 +672,7 @@ function makeTemplateData(input: DocxInput): Record<string, unknown> {
     captain: withoutMr(data['captain']),
     chief_officer: withoutMr(data['chief_officer']),
     background_1: `In compliance with the appointment survey from Messrs. ${value(data['client']).toUpperCase()}, we attended the vessel to carry out the Draft Survey to ascertain the total quantity of cargo ${variant.done} and to compare it with the ${variant.official}.`,
-    background_2: `She called ${portName(data['port'])} Port to ${variant.verb} a cargo of ${value(data['cargo'])} in bulk ${variant.bl} ${value(data['discharging_port'])}.`,
+    background_2: `She called ${portName(data['port'])} Port to ${variant.verb} a cargo of ${draftCargo(data['cargo'])} in bulk ${variant.bl} ${value(data['discharging_port'])}.`,
     register_port: value(data['register_port']),
     call_sign: value(data['call_sign']),
     vessel_type: value(data['vessel_type']),

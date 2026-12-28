@@ -5,7 +5,7 @@
  *
  * Política de números-como-texto (pt-BR): `.` é separador de milhar e `,` é
  * decimal — "208.450" → 208450; "1.025,50" → 1025.50. Texto inequivocamente
- * inglês, com grupos de milhar e ponto decimal ("24,158.9"), também é aceito.
+ * inglês ("24,158.9") ou com ponto decimal inequívoco ("0.991", "12.50") também é aceito.
  * Datas saem em ISO `YYYY-MM-DD` (o `format` do spec é só para exibição).
  */
 import type { FieldDef, FieldValue } from '../types';
@@ -71,25 +71,19 @@ function coerceString(raw: RawCellValue): CoerceResult {
 }
 
 function coerceNumber(raw: RawCellValue): CoerceResult {
-  let n: number;
-  if (typeof raw === 'number') {
-    n = raw;
-  } else if (typeof raw === 'boolean' || raw instanceof Date) {
-    return { value: null, error: `Valor não numérico: '${describe(raw)}'.` };
-  } else {
-    const text = String(raw).trim().replace(/\s/g, '');
-    const cleaned = /^[+-]?\d{1,3}(?:,\d{3})+\.\d+$/.test(text)
-      ? text.replace(/,/g, '')
-      : text.replace(/\./g, '').replace(',', '.');
-    n = Number(cleaned);
-    if (!Number.isFinite(n)) {
-      return {
-        value: null,
-        error: `Valor não numérico: '${String(raw).trim()}'.`,
-      };
-    }
+  if (typeof raw === 'number' && Number.isFinite(raw)) return { value: raw };
+  if (typeof raw === 'string') {
+    const text = raw.trim().replace(/\s/g, '');
+    let parsed = NaN;
+    if (/^[+-]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/.test(text))
+      parsed = Number(text.replace(/\./g, '').replace(',', '.'));
+    else if (/^[+-]?\d{1,3}(?:,\d{3})+\.\d+$/.test(text))
+      parsed = Number(text.replace(/,/g, ''));
+    else if (/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(text))
+      parsed = Number(text.replace(',', '.'));
+    if (Number.isFinite(parsed)) return { value: parsed };
   }
-  return { value: n };
+  return { value: null, error: `Valor não numérico: '${describe(raw)}'.` };
 }
 
 function coerceDate(raw: RawCellValue, date1904: boolean): CoerceResult {
@@ -225,6 +219,7 @@ function coerceTime(raw: RawCellValue): CoerceResult {
     return { value: `${h}:${m}` };
   }
   if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw < 0) return { value: null, error: 'Hora inválida.' };
     const frac = raw - Math.floor(raw); // descarta parte de data se vier junto
     const totalMinutes = Math.round(frac * 24 * 60);
     const h = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
@@ -233,7 +228,7 @@ function coerceTime(raw: RawCellValue): CoerceResult {
   }
   if (typeof raw === 'string') {
     const s = raw.trim();
-    const match = /(\d{1,2}):(\d{2})/.exec(s);
+    const match = /(?:^|[T\s])([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?=$|\s|h$)/i.exec(s);
     if (match) {
       const [, hh, mm] = match;
       return { value: `${hh!.padStart(2, '0')}:${mm}` };

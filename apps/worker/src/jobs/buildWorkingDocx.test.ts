@@ -21,7 +21,7 @@ vi.mock('../lib/soffice', () => ({
   convertDocxToPdf: async () => Buffer.from('PDF'),
 }));
 vi.mock('../lib/documentLayoutQa', () => ({
-  validateDocumentLayout: async () => ({ ok: true, pageCount: 1, blankPages: [], aiRequestedSmallerPhotos: false }),
+  validateDocumentLayout: async () => ({ ok: true, pageCount: 1, blankPages: [] }),
 }));
 vi.mock('../lib/supabase', () => ({ getServiceClient: () => ({
   storage: { from: () => ({ upload }) },

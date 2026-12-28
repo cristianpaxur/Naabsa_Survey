@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ExcelJS from 'exceljs';
-import { confirmData, getReviewStatus, setOverride, retryAiReview } from './review';
+import { confirmData, getReviewStatus, setOverride } from './review';
 import bqsSpec from '../../../../tests/fixtures/specs/bqs.v4.json';
 import draftSurveySpec from '../../../../tests/fixtures/specs/draft_survey.v1.json';
 import {
@@ -13,10 +13,8 @@ const draftComplete = await completeDraftSurveyData();
 const draftWithoutIntermediate = await completeDraftSurveyDataWithoutIntermediate();
 
 const memory = vi.hoisted(() => ({ user: true, row: {} as Record<string, any>, concurrent: false }));
-const request = vi.hoisted(() => vi.fn(async () => {}));
 const auditLog = vi.hoisted(() => vi.fn(async () => {}));
 const download = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/request-ai-review', () => ({ requestAiReview: request }));
 vi.mock('@/lib/audit', () => ({ audit: auditLog }));
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({ storage: { from: () => ({ download }) } }),
@@ -44,7 +42,7 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({
   },
 }) }));
 beforeEach(() => {
-  memory.user = true; memory.concurrent = false; request.mockClear(); auditLog.mockClear();
+  memory.user = true; memory.concurrent = false; auditLog.mockClear();
   download.mockReset();
   memory.row = { id: 'r1', status: 'in_review', variant: null, data_revision: 2, extracted_data: { imo: '111', vessel: 'Alpha', draft_fwd: 95 }, operator_overrides: {},
     extracted_number_formats: { summer_dwt: 2 }, operator_number_formats: {},
@@ -159,7 +157,6 @@ describe('revisão integrada nas server actions', () => {
     // que o modelo do cliente imprime ("from … up to …").
     expect(await getReviewStatus('r1')).toMatchObject({ issues: [
       expect.objectContaining({ field: 'final_start', cell: 'M9', level: 'error', origin: 'validation' }),
-      finalWarning,
     ] });
     expect(await setOverride('r1', 'initial_end', null)).toMatchObject({
       savedField: { value: '10:00', isOverride: false },
@@ -202,38 +199,18 @@ describe('revisão integrada nas server actions', () => {
     expect(await confirmData('r1')).toEqual({ ok: true });
   });
 
-  it('salvar somente precisão invalida aviso dependente sem perder dígitos do valor', async () => {
+  it('salvar somente precisão preserva os dígitos sem reativar aviso antigo', async () => {
     memory.row.extracted_data.summer_dwt = 81.2345;
     memory.row.ai_review = {
       status: 'done', data: { ...memory.row.extracted_data },
       numberFormats: { summer_dwt: 2 }, dependencies: { draft_fwd: ['summer_dwt'] },
     };
     expect(await setOverride('r1', 'summer_dwt', 81.2345, 3)).toMatchObject({
-      issues: [], aiReview: { status: 'stale' }, revision: 3,
+      issues: [], revision: 3,
       savedField: { value: 81.2345, displayDecimals: 3, isOverride: true },
     });
-    expect(await getReviewStatus('r1')).toMatchObject({ issues: [], aiReview: { status: 'stale' } });
+    expect(await getReviewStatus('r1')).toMatchObject({ issues: [] });
     expect(memory.row.operator_overrides).toEqual({ summer_dwt: 81.2345 });
-  });
-
-  it.each([
-    [{ summer_dwt: 81 }, { summer_dwt: 1 }, { summer_dwt: 2 }, 1, true],
-    [{ summer_dwt: 81 }, { summer_dwt: 1 }, { summer_dwt: 2 }, 2, false],
-    [{}, { summer_dwt: 1 }, { summer_dwt: 2 }, 2, true],
-    [{ summer_dwt: null }, { summer_dwt: 1 }, { summer_dwt: 2 }, 2, true],
-    [{}, {}, {}, 3, true],
-    [{}, {}, {}, 2, false],
-  ])('polling compara precisão efetiva de operador/Excel/spec para %j, %j, %j, snapshot=%i', async (overrides, operatorFormats, extractedFormats, snapshotDecimals, retained) => {
-    memory.row.extracted_data.summer_dwt = 81;
-    memory.row.operator_overrides = overrides;
-    memory.row.operator_number_formats = operatorFormats;
-    memory.row.extracted_number_formats = extractedFormats;
-    memory.row.ai_review = {
-      status: 'done', data: { ...memory.row.extracted_data },
-      numberFormats: { summer_dwt: snapshotDecimals }, dependencies: { draft_fwd: ['summer_dwt'] },
-    };
-    const result = await getReviewStatus('r1');
-    expect(result).toMatchObject({ issues: retained ? [memory.row.extraction_issues[0]] : [] });
   });
 
   it('salva número e casas juntos e audita alteração apenas de formato', async () => {
@@ -297,19 +274,28 @@ describe('revisão integrada nas server actions', () => {
     expect(auditLog).not.toHaveBeenCalled();
   });
 
-  it('consulta de polling retorna avisos já persistidos sem depender de novo job', async () => {
-    expect(await getReviewStatus('r1')).toMatchObject({ issues: [{ origin: 'ai', field: 'draft_fwd' }], aiReview: { status: 'done' }, revision: 2 });
+  it('mantém avisos de leitura do Draft e descarta avisos históricos de IA', async () => {
+    const warning = { origin: 'extraction', field: 'fin_figures_acting_as', level: 'warning', cell: 'J49', message: 'Peso não informado.' };
+    memory.row.report_specs.spec = draftSurveySpec;
+    memory.row.extracted_data = draftComplete;
+    memory.row.extraction_issues.push(warning);
+    expect(await getReviewStatus('r1')).toMatchObject({ issues: [warning] });
+    expect(await setOverride('r1', 'operator', 'Novo')).toMatchObject({ issues: [warning] });
   });
-  it('edição não relacionada preserva aviso; edição do próprio dado o invalida', async () => {
-    expect(await setOverride('r1', 'vessel', 'Beta')).toMatchObject({ issues: [{ origin: 'ai' }], revision: 3 });
+
+  it('ignora toda sugestão de IA de relatórios antigos', async () => {
+    expect(await getReviewStatus('r1')).toMatchObject({ issues: [], revision: 2 });
+  });
+  it('revalida localmente tanto a edição relacionada quanto a de outro dado', async () => {
+    expect(await setOverride('r1', 'vessel', 'Beta')).toMatchObject({ issues: [], revision: 3 });
     expect(await setOverride('r1', 'draft_fwd', 9.5)).toMatchObject({ issues: [], revision: 4 });
   });
-  it('mudança concorrente não é sobrescrita; sessão expirada não dispara IA', async () => {
+  it('preserva mudança concorrente e não expõe revisão em sessão expirada', async () => {
     memory.concurrent = true;
     expect(await setOverride('r1', 'imo', '222')).toHaveProperty('error');
     expect(memory.row.operator_overrides).toEqual({});
     memory.user = false;
-    expect(await retryAiReview('r1')).toHaveProperty('error'); expect(request).not.toHaveBeenCalled();
+    expect(await getReviewStatus('r1')).toHaveProperty('error');
   });
 
   it('mostra a falha de leitura do BQS até a correção explícita do campo', async () => {
@@ -335,7 +321,7 @@ describe('revisão integrada nas server actions', () => {
     expect(await confirmData('r1')).toEqual({ ok: true });
   });
 
-  it('oculta texto livre já salvo da IA e mantém só a afirmação verificada (BQS)', async () => {
+  it('oculta texto livre e sugestões de faixa já salvas da IA (BQS)', async () => {
     memory.row.report_specs.spec = bqsSpec;
     const extracted = {
       arrival_end: null, departure_end: null, bunkering_end: null, meeting_end: '23:20',
@@ -352,7 +338,7 @@ describe('revisão integrada nas server actions', () => {
 
     const status = await getReviewStatus('r1');
     if ('error' in status) throw new Error(status.error);
-    expect(status.issues.filter(i => i.origin === 'ai')).toEqual([verified]);
+    expect(status.issues.filter(i => i.origin === 'ai')).toEqual([]);
   });
 
 });

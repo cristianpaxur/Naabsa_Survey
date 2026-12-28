@@ -44,6 +44,13 @@ describe('coerceField — string', () => {
 });
 
 describe('coerceField — number (pt-BR)', () => {
+  it.each([['12.50', 12.5], ['0.991', 0.991], ['30182.125', 30182.125]] as const)(
+    'não multiplica um decimal inequívoco por 100 ou 1000 em %s', (text, expected) => {
+      expect(coerceField(text, numField)).toEqual({ value: expected });
+    });
+  it.each(['1.2.3', '.', '1,2,3', 'Infinity', Infinity])('rejeita número malformado %s', (raw) => {
+    expect(coerceField(raw, numField)).toMatchObject({ value: null, error: expect.any(String) });
+  });
   it('número nativo', () => {
     expect(coerceField(208450, numField).value).toBe(208450);
   });
@@ -166,6 +173,9 @@ describe('coerceField — time (RF-011)', () => {
 
   it('string "09:00" → passa direto', () => {
     expect(coerceField('09:00', timeField).value).toBe('09:00');
+  });
+  it.each(['24:00', '08:78', '111:22', '15:123', -0.4])('recusa hora impossível %s', (raw) => {
+    expect(coerceField(raw, timeField)).toMatchObject({ value: null, error: expect.any(String) });
   });
 
   it('string com datetime "06/Jun/2024 14:15" → extrai HH:MM', () => {

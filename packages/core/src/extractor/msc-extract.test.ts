@@ -209,7 +209,7 @@ describe('MSC — contrato da planilha SABRINA', () => {
         expect.objectContaining({
           field,
           cell,
-          level: 'error',
+          level: field === 'voy' ? 'error' : 'warning',
           origin: 'validation',
         }),
       ]);
@@ -246,7 +246,7 @@ describe('MSC — viagem e purificadores que o modelo do cliente imprime (RF-007
           expect.objectContaining({
             field,
             cell,
-            level: 'error',
+            level: field === 'voy' ? 'error' : 'warning',
             origin: 'validation',
           }),
         ]);
@@ -259,7 +259,7 @@ describe('MSC — viagem e purificadores que o modelo do cliente imprime (RF-007
           expect(fieldIssues[0]!.message).toContain('Sludge!H29:H40');
           expect(fieldIssues[0]!.message).toContain('coluna K');
         }
-        expect(fieldIssues[0]!.message).toMatch(/modelo do cliente.*preencha a célula de origem/);
+        expect(fieldIssues[0]!.message).toMatch(field === 'voy' ? /modelo do cliente.*preencha a célula de origem/ : /Not reported/);
       }
       expect(data).not.toMatchObject(expectedVideoFields);
     },
@@ -336,11 +336,11 @@ describe('MSC — viagem e purificadores que o modelo do cliente imprime (RF-007
     expect(validate(data, spec.spec, null)).toEqual([]);
   });
 
-  it('campo opcional que o modelo imprime bloqueia a revisão', () => {
+  it('a temperatura ausente fica explícita e gera aviso na revisão', () => {
     const data = { ...complete(), temp_engine_room: null };
 
     expect(validate(data, spec.spec, null)).toEqual([
-      expect.objectContaining({ field: 'temp_engine_room', level: 'error' }),
+      expect.objectContaining({ field: 'temp_engine_room', level: 'warning' }),
     ]);
   });
 
@@ -364,5 +364,39 @@ describe('MSC — viagem e purificadores que o modelo do cliente imprime (RF-007
     const data = { ...complete(), voy: null };
 
     expect(validate(data, historicalSpec, null)).toEqual([]);
+  });
+});
+
+describe('MSC — registros do Time Log', () => {
+  it('não infere eventos a partir dos rótulos e x de uma planilha vazia', async () => {
+    const wb = await readFixtureWorkbook();
+    const log = wb.getWorksheet('Time Log')!;
+    for (let r = 5; r <= 16; r++)
+      for (const col of ['F', 'G', 'I']) log.getCell(col + r).value = null;
+    const result = runExtraction(wb, spec.spec);
+    expect(result.issues).toContainEqual(expect.objectContaining({
+      field: 'time_log', level: 'warning', cell: 'F5:I16',
+    }));
+  });
+
+  it('lê resultados salvos de fórmulas, inclusive meia-noite e data com hora', async () => {
+    const { readMscTimeLog } = await import('./msc-time-log');
+    const wb = new ExcelJS.Workbook();
+    const log = wb.addWorksheet('Time Log');
+    log.getCell('B5').value = { formula: 'B30', result: 'Survey started' };
+    log.getCell('F5').value = { formula: 'F30', result: new Date('2026-08-15T00:00:00Z') };
+    log.getCell('G5').value = { formula: 'G30', result: 0 };
+    log.getCell('I5').value = new Date('2026-08-15T07:32:00Z');
+    log.getCell('B6').value = 'Not recorded';
+    log.getCell('H6').value = 'x';
+    log.getCell('B7').value = 'Survey ended';
+    log.getCell('G7').value = 0.5;
+    log.getCell('I7').value = '08:77';
+    const { rows, issues } = readMscTimeLog(wb);
+    expect(rows).toEqual([
+      { event: 'Survey started', date: '2026-08-15', start: '00:00', end: '07:32', flag: null },
+      { event: 'Survey ended', date: null, start: '12:00', end: null, flag: null },
+    ]);
+    expect(issues).toContainEqual(expect.objectContaining({ cell: 'I7', level: 'warning' }));
   });
 });

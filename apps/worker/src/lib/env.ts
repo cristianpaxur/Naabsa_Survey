@@ -8,7 +8,7 @@ export function requireEnv(name: WorkerEnvVar): string {
   return value;
 }
 
-export function environmentProblems(env: Readonly<Record<string, string | undefined>> = process.env): string[] {
+function requiredEnvironmentProblems(env: Readonly<Record<string, string | undefined>> = process.env): string[] {
   const issues: string[] = WORKER_ENV_VARS.filter((name) => !env[name]?.trim()).map((name) => `${name} ausente`);
   for (const name of ['SUPABASE_URL', 'DATABASE_URL'] as const) {
     if (!env[name]) continue;
@@ -17,6 +17,12 @@ export function environmentProblems(env: Readonly<Record<string, string | undefi
       if (!(name === 'DATABASE_URL' ? ['postgres:', 'postgresql:'] : ['http:', 'https:']).includes(url.protocol)) issues.push(`${name} inválida`);
     } catch { issues.push(`${name} inválida`); }
   }
+  return issues;
+}
+
+/** Falha de configuração da IA afeta só sugestões de fotos. */
+export function photoAiProblems(env: Readonly<Record<string, string | undefined>> = process.env): string[] {
+  const issues: string[] = [];
   const flag = (env.AI_ENABLED ?? 'false').trim().toLowerCase();
   if (!['true', '1', 'on', 'false', '0', 'off', ''].includes(flag)) issues.push('AI_ENABLED inválida');
   if (['true', '1', 'on'].includes(flag)) {
@@ -27,8 +33,14 @@ export function environmentProblems(env: Readonly<Record<string, string | undefi
   return issues;
 }
 
+export function environmentProblems(env: Readonly<Record<string, string | undefined>> = process.env): string[] {
+  return [...requiredEnvironmentProblems(env), ...photoAiProblems(env)];
+}
+
 export function validateEnv(): void {
   if (process.env.WORKER_SMOKE === '1') return;
-  const issues = environmentProblems();
+  const optional = photoAiProblems();
+  if (optional.length) console.warn(`[worker] Sugestões de fotos desativadas. ${optional.join('. ')}.`);
+  const issues = requiredEnvironmentProblems();
   if (issues.length) throw new Error(`[worker][env] ${issues.join('; ')}. Configure o ambiente antes de iniciar.`);
 }

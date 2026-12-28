@@ -16,6 +16,7 @@ import ExcelJS from 'exceljs';
 import sharp from 'sharp';
 import {
   runExtraction,
+  readMscTimeLog,
   collectFields,
   resolveReportData,
   resolveDisplayDecimals,
@@ -39,7 +40,7 @@ import { readFile } from 'node:fs/promises';
 import { getServiceClient } from '../lib/supabase';
 import { buildReportDocx, type DocxInput } from '../lib/buildDocx';
 import { draftSurveyModelConditions } from '../lib/buildDocxFromTemplate';
-import type { DocxInputMsc, TimeLogRow } from '../lib/buildDocxMsc';
+import type { DocxInputMsc } from '../lib/buildDocxMsc';
 import {
   BQS_PHOTO_SLOTS,
   auditBqsCalculations,
@@ -184,69 +185,6 @@ export function nextPdfVersion(paths: string[]): number {
     if (m) max = Math.max(max, parseInt(m[1]!, 10));
   }
   return max + 1;
-}
-
-/** Converte um valor de célula ExcelJS para o formato usado pelo Time Log. */
-function excelDateToISO(d: Date): string {
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  // Tempo puro (1899-12-30) ⇒ não é data, só hora.
-  if (y === 1899 && m === '12' && day === '30') return '';
-  return `${y}-${m}-${day}`;
-}
-function excelDateToTime(d: Date | null | undefined): string {
-  if (!d) return '';
-  if (d.getUTCFullYear() !== 1899) return ''; // veio data, não hora
-  const h = String(d.getUTCHours()).padStart(2, '0');
-  const mm = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${h}:${mm}`;
-}
-
-/**
- * Lê a aba `Time Log` crua do ExcelJS (B5:I16), convertendo Date → ISO.
- * B = evento, F = data, G = hora, H = flag, I = hora fim.
- */
-function readTimeLog(
-  wb: ExcelJS.Workbook,
-): { event: string; date: string; start: string; flag: string; end: string }[] {
-  const ws = wb.getWorksheet('Time Log');
-  if (!ws) return [];
-  const rows: {
-    event: string;
-    date: string;
-    start: string;
-    flag: string;
-    end: string;
-  }[] = [];
-  for (let r = 5; r <= 16; r++) {
-    const event = String(ws.getCell(r, 2).value ?? '').trim();
-    if (!event) continue;
-    const dateRaw = ws.getCell(r, 6).value;
-    const startRaw = ws.getCell(r, 7).value;
-    const flag = String(ws.getCell(r, 8).value ?? '').trim();
-    const endRaw = ws.getCell(r, 9).value;
-    const date =
-      dateRaw instanceof Date
-        ? excelDateToISO(dateRaw)
-        : dateRaw == null
-          ? ''
-          : String(dateRaw);
-    const start =
-      startRaw instanceof Date
-        ? excelDateToTime(startRaw)
-        : startRaw == null
-          ? ''
-          : String(startRaw);
-    const end =
-      endRaw instanceof Date
-        ? excelDateToTime(endRaw)
-        : endRaw == null
-          ? ''
-          : String(endRaw);
-    rows.push({ event, date, start, flag, end });
-  }
-  return rows;
 }
 
 /**
@@ -517,9 +455,7 @@ export async function buildWorkingDocx(
           await applyCrop(buf, r.crop),
         );
     }
-    // Lê o Time Log direto da planilha (ExcelJS serializa Date com hora cheia;
-    // o extractTables do core trunca em YYYY-MM-DD e perderíamos G/I).
-    const timeLogRows: TimeLogRow[] = wb ? readTimeLog(wb) : [];
+    const timeLogRows = wb ? readMscTimeLog(wb).rows : [];
     const base: DocxInputMsc = {
       data,
       numberFormats,
@@ -654,10 +590,10 @@ export async function buildWorkingDocx(
     const pages = await measureBookmarkPages(pass1);
     const docx = await buildReportDocx({ ...candidate, tocPages: pages });
     const qaPdf = await convertDocxToPdf(docx);
-    const qa = await validateDocumentLayout(qaPdf, reportId);
+    const qa = await validateDocumentLayout(qaPdf);
     console.log(
       `[build_working_docx] layout ${reportId}: escala=${photoScale}, páginas=${qa.pageCount}, ` +
-        `vazias=${qa.blankPages.join(',') || 'nenhuma'}, ia_reduzir=${qa.aiRequestedSmallerPhotos}`,
+        `vazias=${qa.blankPages.join(',') || 'nenhuma'}`,
     );
     if (qa.ok)
       return { docx, data, variant: variantStr ?? 'loading', modelConditions };
@@ -667,13 +603,6 @@ export async function buildWorkingDocx(
     if (qa.blankPages.length > 0) {
       throw new Error(
         `[build_working_docx] validação visual reprovou páginas vazias: ${qa.blankPages.join(', ')}.`,
-      );
-    }
-    // A revisão por IA é consultiva: ela aciona a redução automática, mas nunca
-    // bloqueia o relatório se o verificador determinístico aprovou a versão final.
-    if (qa.aiRequestedSmallerPhotos) {
-      console.warn(
-        `[build_working_docx] IA ainda sinalizou o layout compacto: ${qa.aiIssues.join('; ') || 'sem detalhe'}`,
       );
     }
     return { docx, data, variant: variantStr ?? 'loading', modelConditions };

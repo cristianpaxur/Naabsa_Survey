@@ -57,13 +57,13 @@ export function ReuploadPanel({ reportId }: { reportId: string }) {
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--rocha)', marginBottom: 18 }}>
         O relatório está em rascunho — os dados serão extraídos da planilha enviada
-        (apenas <b style={{ fontFamily: 'var(--font-mono)' }}>.xlsx</b>, máx. 20 MB).
+        (<b style={{ fontFamily: 'var(--font-mono)' }}>.xlsx ou .xlsm</b>, máx. 20 MB). As macros não serão executadas.
       </div>
 
       <input
         ref={inputRef}
         type="file"
-        accept=".xlsx"
+        accept=".xlsx,.xlsm"
         hidden
         onChange={(e) => {
           setFile(e.target.files?.[0] ?? null);

@@ -24,9 +24,34 @@ import {
   hasDraftSurveyIntermediate,
   isDraftSurveyIntermediateField,
 } from '../draft-survey-intermediate';
-import { isCalculatedDifferenceField } from '../review-policy';
+import { isCalculatedDifferenceField, pendingExtractionIssues } from '../review-policy';
 import { validateDeterministicChecks } from './deterministic-checks';
 import { validateClientModelFields } from './client-model-fields';
+
+/**
+ * Recalcula as regras com as correções atuais. Da execução original só
+ * importam dificuldades de leitura, nunca avisos de IA nem validações antigas.
+ * Em Draft/MSC, erros de campos impressos são reavaliados acima dos valores
+ * efetivos (incluindo recuperação de relatórios antigos).
+ */
+export function reviewIssues(
+  data: Record<string, FieldValue>,
+  spec: ReportSpec,
+  variant: string | null,
+  persisted: Issue[] | null | undefined,
+  overrides: Record<string, FieldValue>,
+): Issue[] {
+  const validation = validate(data, spec, variant);
+  const extraction = pendingExtractionIssues(persisted, overrides).filter(
+    issue => spec.report_type === 'bqs' || issue.level === 'warning' ||
+      ['__variant__', '__sheet__', '__fingerprint__'].includes(issue.field),
+  );
+  const unique = new Map<string, Issue>();
+  for (const issue of [...extraction, ...validation]) {
+    unique.set(JSON.stringify([issue.field, issue.cell, issue.level, issue.message]), issue);
+  }
+  return [...unique.values()];
+}
 
 export function validate(
   data: Record<string, FieldValue>,

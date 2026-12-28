@@ -137,7 +137,7 @@ export function FieldRow({
                 letterSpacing: '.04em',
               }}
             >
-              override
+              corrigido
             </span>
           )}
         </div>
@@ -167,7 +167,7 @@ export function FieldRow({
                 lineHeight: '16px',
               }}
             >
-              {issue.level === 'error' ? 'ERRO' : issue.origin === 'ai' ? 'AVISO IA' : 'AVISO'}
+              {issue.level === 'error' ? 'ERRO' : 'AVISO'}
             </span>
             <span>
               {issue.origin === 'extraction' && issue.cell && (

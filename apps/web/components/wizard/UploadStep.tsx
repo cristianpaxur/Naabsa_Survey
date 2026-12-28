@@ -90,7 +90,7 @@ export function UploadStep({
         <input
           ref={inputRef}
           type="file"
-          accept=".xlsx"
+          accept=".xlsx,.xlsm"
           hidden
           onChange={(e) => {
             setFile(e.target.files?.[0] ?? null);
@@ -140,11 +140,10 @@ export function UploadStep({
             <div
               style={{ fontSize: 12.5, color: 'var(--rocha)', marginTop: 6 }}
             >
-              apenas{' '}
               <b style={{ fontFamily: 'var(--font-mono)', color: '#7d7468' }}>
-                .xlsx
+                .xlsx ou .xlsm
               </b>{' '}
-              · máx. 20 MB
+              · máx. 20 MB · salve os cálculos no Excel antes de enviar. As macros não serão executadas.
             </div>
           </button>
         )}

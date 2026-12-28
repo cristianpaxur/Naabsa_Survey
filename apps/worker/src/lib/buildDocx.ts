@@ -20,6 +20,10 @@ import {
 /** Entrelinha confortável (~1.15) para o texto corrido — ar entre as linhas. */
 const BODY_LINE = { line: 276, lineRule: LineRuleType.AUTO } as const;
 import {
+  draftCargo,
+  draftPartyFigures,
+  draftReadingsText,
+  isInnerAnchorage,
   formatDraftSurveyDate,
   formatDraftSurveyEndTimeSuffix,
   formatNumberWithDecimals,
@@ -235,7 +239,7 @@ export async function buildReportDocxLegacy(input: DocxInput): Promise<Buffer> {
   // ── 1. Background ──
   body.push(sectionTitle('s1', numTitle(1, 'Background')));
   body.push(para([run('In compliance with the appointment survey from Messrs. '), run(v(data['client']).toUpperCase()), run(`, we attended the vessel to carry out the Draft Survey to ascertain the total quantity of cargo ${V.done} and to compare it with the ${V.official}.`)]));
-  body.push(para([run('She called '), run(v(data['port'])), run(` Port to ${V.verb} a cargo of `), run(v(data['cargo'])), run(` in bulk ${V.bl} `), run(v(data['discharging_port'])), run('.')]));
+  body.push(para([run('She called '), run(v(data['port'])), run(` Port to ${V.verb} a cargo of `), run(draftCargo(data['cargo'])), run(` in bulk ${V.bl} `), run(v(data['discharging_port'])), run('.')]));
 
   // ── 2. Ship's Particulars ──
   body.push(sectionTitle('s2', numTitle(2, "Ship's Particulars")));
@@ -332,7 +336,8 @@ function phaseSection(num: number, title: string, x: 'init' | 'int' | 'fin', dat
 
   out.push(sectionTitle(`s${num}`, `${num}. ${title}`));
   if (x === 'init') {
-    out.push(para([run(`The initial Draft Survey was carried out on ${date}, upon berthing at ${v(data['terminal'])} Terminal, shed ${v(data['shed'])} from ${v(startTime)}h up to ${v(endTime)}h${endTimeSuffix} jointly with ship's command${parties} and the undersigned surveyor.`)], { spacing: 40 }));
+    const location = isInnerAnchorage(data) ? 'at Inner Anchorage' : `upon berthing at ${v(data['terminal'])} Terminal, shed ${v(data['shed'])}`;
+    out.push(para([run(`The initial Draft Survey was carried out on ${date}, ${location} from ${v(startTime)}h up to ${v(endTime)}h${endTimeSuffix} jointly with ship's command${parties} and the undersigned surveyor.`)], { spacing: 40 }));
   } else {
     out.push(para([run(`The ${title.toLowerCase()} Draft Survey was carried out on ${date}, from ${v(startTime)} up to ${v(endTime)} h${endTimeSuffix} jointly with ship's command${parties} and the undersigned surveyor to ascertain the total quantity of the cargo ${V.done} being the following figures disclosed:`)]));
     // figures
@@ -345,21 +350,17 @@ function phaseSection(num: number, title: string, x: 'init' | 'int' | 'fin', dat
       out.push(new Paragraph({ spacing: { after: 80 }, children: [] }));
       out.push(leader("Vessel's figures", numericField(`${fp}_fig_vessel`, 3, ' MT', true)));
       // figures por parte (acting-as): coluna J = índice 8 do range. Guard de bounds/NaN.
-      acting.slice(1).forEach((r) => {
-        const role = String(r[0] ?? '').trim();
-        if (!role) return;
-        const n = r.length > 8 ? Number(r[8]) : NaN;
+      draftPartyFigures(acting).forEach(({ role, amount }) => {
         const base = role.replace(/\s+surveyor$/i, '').trim();
         // Evita o apóstrofo dobrado ("Terminal's's"): se o papel já é possessivo
         // (termina em ' ou 's), só acrescenta " figures"; senão adiciona "'s figures".
         const label = /['’]s?$/.test(base) ? `${base} figures` : `${base}'s figures`;
-        out.push(leader(label, Number.isFinite(n) ? mt(n) : '—'));
+        out.push(leader(label, mt(amount)));
       });
     }
   }
   // 4.1 Draft readings (bold lead-in numerado, com bookmark) + tabela
-  const sides = sideLabel(data['berthing_side']);
-  out.push(new Paragraph({ spacing: { before: 180, after: 100, ...BODY_LINE }, children: [new Bookmark({ id: `s${num}_1`, children: [run(`${num}.1 Draft readings: `, { bold: true })] }), run(`${sides.berthed} from shore, alongside vessel and ${sides.opposite} from boat.`)] }));
+  out.push(new Paragraph({ spacing: { before: 180, after: 100, ...BODY_LINE }, children: [new Bookmark({ id: `s${num}_1`, children: [run(`${num}.1 Draft readings: `, { bold: true })] }), run(draftReadingsText(data))] }));
   out.push(draftReadingsTable(x, data, numericField));
   // 6.2/6.3 (Final) usam o MESMO texto de 4.2/4.3 e 5.2/5.3 (pedido do cliente).
   out.push(subLead(`s${num}_2`, `${num}.2 Sea water density: `, "A seawater sample was collected in way of the midship draft mark, on the sea side. The vessel's hydrometer was considered the official instrument for all readings."));
@@ -384,12 +385,6 @@ function subLead(id: string, label: string, txt: string): Paragraph {
 }
 function leader(label: string, value: string): Paragraph {
   return new Paragraph({ spacing: { after: 40 }, tabStops: [{ type: TabStopType.RIGHT, position: TabStopPosition.MAX, leader: LeaderType.DOT }], children: [run(label, { size: 21 }), new TextRun({ text: '\t', size: 21 }), run(value, { size: 21 })] });
-}
-function sideLabel(b: FieldValue | undefined): { berthed: string; opposite: string } {
-  const s = String(b ?? '').toLowerCase();
-  if (s.startsWith('star')) return { berthed: 'Starboard side', opposite: 'Port side' };
-  if (s.startsWith('port')) return { berthed: 'Port side', opposite: 'Starboard side' };
-  return { berthed: v(b), opposite: '—' };
 }
 function draftReadingsTable(x: 'init' | 'int' | 'fin', data: Data, numericField: NumericField): Table {
   const heelField = x === 'init' ? 'init_heel' : x === 'int' ? 'int_list' : 'fin_list';

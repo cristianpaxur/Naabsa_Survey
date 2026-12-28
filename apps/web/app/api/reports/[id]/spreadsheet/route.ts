@@ -6,7 +6,6 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { audit } from '@/lib/audit';
 import { transition } from '@/lib/state-machine';
 import { enqueueRenderSheets } from '@/lib/queue';
-import { requestAiReview } from '@/lib/request-ai-review';
 import { rateLimit } from '@/lib/rate-limit';
 
 const MAX_BYTES = 20 * 1024 * 1024; // 20 MB (RF-04)
@@ -15,7 +14,7 @@ const XLSX_MIME =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /**
- * Upload da planilha + extração (RF-04..RF-10). Valida o .xlsx, roda o motor do
+ * Upload da planilha + extração (RF-04..RF-10). Valida XLSX/XLSM, roda o motor do
  * @naabsa/core sobre o spec congelado, persiste extracted_data/issues (imutáveis)
  * + vessel_name, sobe o arquivo ao Storage e transiciona draft→extracted.
  */
@@ -50,9 +49,9 @@ export async function POST(
   if (!(file instanceof File)) {
     return NextResponse.json({ error: 'Arquivo ausente.' }, { status: 400 });
   }
-  if (!file.name.toLowerCase().endsWith('.xlsx')) {
+  if (!/\.xls[xm]$/i.test(file.name)) {
     return NextResponse.json(
-      { error: 'Envie um arquivo .xlsx.' },
+      { error: 'Envie uma planilha .xlsx ou .xlsm.' },
       { status: 415 },
     );
   }
@@ -102,9 +101,22 @@ export async function POST(
   }
 
   // Extração (motor do core).
-  const buffer = Buffer.from(await file.arrayBuffer());
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+  let buffer: Buffer = Buffer.from(await file.arrayBuffer());
+  let wb = new ExcelJS.Workbook();
+  try {
+    await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+    // ExcelJS lê o cache de fórmulas, não executa VBA. Serializar somente
+    // a planilha e reler os mesmos bytes que ficarão disponíveis ao worker.
+    if (/\.xlsm$/i.test(file.name) || buffer.includes('vbaProject.bin')) {
+      buffer = Buffer.from(await wb.xlsx.writeBuffer());
+      wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+    }
+  } catch {
+    return NextResponse.json({
+      error: 'Não foi possível ler a planilha. Salve uma cópia .xlsx ou .xlsm no Excel, sem senha de abertura, e envie novamente.',
+    }, { status: 422 });
+  }
   // Variante AUTORITATIVA da planilha (spec resolve de Capa!L4). Persistida abaixo
   // para a coluna `variant` não ficar stale (UI/worker usam a mesma fonte).
   const resolvedVariant = resolveVariant(wb, spec).variant ?? report.variant;
@@ -116,7 +128,7 @@ export async function POST(
 
   // Erro de aba/fingerprint (RF-09): não persiste, mantém draft para novo upload.
   const blocking = issues.find(
-    (i) => i.field === '__fingerprint__' || i.field === '__sheet__',
+    (i) => ['__fingerprint__', '__sheet__', '__variant__'].includes(i.field),
   );
   if (blocking) {
     return NextResponse.json({ error: blocking.message }, { status: 422 });
@@ -176,20 +188,13 @@ export async function POST(
   });
   await transition(supabase, id, 'draft', 'extracted', user.id);
 
-  // Renderiza as abas da planilha como imagem (print pixel-perfeito, LibreOffice)
-  // em background — disponíveis quando o operador chegar ao editor. Falha no
-  // enfileiramento não bloqueia o upload (cai nas grades nativas).
-  try {
-    await enqueueRenderSheets({ reportId: id });
-  } catch (err) {
-    console.error('[spreadsheet] falha ao enfileirar render_sheets:', err);
-  }
-
-  // Revisão por IA pós-extração (010/T-007) — no-op no worker se AI_ENABLED=off.
-  try {
-    await requestAiReview(id);
-  } catch {
-    console.error('[spreadsheet] falha ao solicitar a revisão por IA.');
+  // O Draft Survey também pode renderizar sob demanda se a fila estiver indisponível.
+  if (spec.report_type === 'draft_survey') {
+    try {
+      await enqueueRenderSheets({ reportId: id });
+    } catch (err) {
+      console.error('[spreadsheet] falha ao enfileirar render_sheets:', err);
+    }
   }
 
   return NextResponse.json({ ok: true, reportId: id, errors, warnings });

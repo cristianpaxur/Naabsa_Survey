@@ -1,10 +1,8 @@
 /**
  * Entrypoint do worker Naabsa.
  *
- * impl 007: conecta o pg-boss (bootstrap em lib/boss.ts — criado aqui pois a 004
- * ainda não rodou) e registra o job `process_photo` com concorrência 4 (RNF-04).
- * Os demais jobs (generate_pdf, retention_purge, ai_review) permanecem stubs até
- * suas implementações; ficam mapeados mas não são consumidos ainda.
+ * Filas de fotos, Word, PDF e retenção. A única integração com IA fica
+ * na classificação das fotos processadas e é opcional.
  *
  * Em modo smoke (WORKER_SMOKE=1) sobe e encerra imediatamente sem conectar ao
  * pg-boss — usado para verificação automatizada sem DATABASE_URL.
@@ -59,7 +57,6 @@ import {
   RETENTION_PURGE_QUEUE,
   RETENTION_PURGE_CRON,
 } from './jobs/retentionPurge';
-import { aiReview, AI_REVIEW_QUEUE, type AiReviewPayload } from './jobs/aiReview';
 import {
   classifyPhotos,
   schedulePhotoClassification,
@@ -67,7 +64,7 @@ import {
   type ClassifyPhotosPayload,
 } from './jobs/classifyPhotos';
 
-/** Mapa nome-da-fila → handler. Apenas process_photo é consumido na impl 007. */
+/** Mapa nome-da-fila → handler. Usado também no diagnóstico. */
 const JOBS = {
   process_photo: processPhoto,
   generate_pdf: generatePdf,
@@ -75,7 +72,6 @@ const JOBS = {
   build_working_docx: buildWorkingDocx,
   render_sheets: renderSheets,
   retention_purge: retentionPurge,
-  ai_review: aiReview,
   classify_photos: classifyPhotos,
 } as const;
 
@@ -253,28 +249,6 @@ async function registerJobs(): Promise<void> {
   });
   await boss.schedule(RETENTION_PURGE_QUEUE, RETENTION_PURGE_CRON);
   console.log(`[worker] cron '${RETENTION_PURGE_QUEUE}' agendado (${RETENTION_PURGE_CRON})`);
-
-  // ai_review — revisão de dados por IA (010/T-007); no-op se AI_ENABLED=off.
-  await boss.createQueue(AI_REVIEW_QUEUE, { retryLimit: 1 });
-  // A fila pode ter sido criada antes pelo web com defaults diferentes.
-  await boss.updateQueue(AI_REVIEW_QUEUE, { retryLimit: 1, retryDelay: 5, retryBackoff: true });
-  await boss.work<AiReviewPayload>(
-    AI_REVIEW_QUEUE,
-    { localConcurrency: 2, includeMetadata: true },
-    async (jobs) => {
-      for (const job of jobs) {
-        try {
-          await aiReview(job.data, {}, { jobId: job.id, attempt: job.retryCount });
-        } catch {
-          console.error(`[worker][ai_review] falha de infraestrutura no job ${job.id}; devolvendo à fila.`);
-          // Falhas do provedor já viram estado recuperável em aiReview. Falha de
-          // banco deve usar o retry da fila; running do mesmo runId é retomável.
-          throw new Error('Falha de infraestrutura durante a revisão por IA.');
-        }
-      }
-    },
-  );
-  console.log(`[worker] consumindo '${AI_REVIEW_QUEUE}' (localConcurrency 2)`);
 
   // classify_photos — sugestão de slot/qualidade por visão (010/T-008); no-op se off.
   await boss.createQueue(CLASSIFY_PHOTOS_QUEUE, { retryLimit: 1 });

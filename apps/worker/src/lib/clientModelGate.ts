@@ -146,11 +146,52 @@ export function clientModelDefects(
   type: ClientModelType,
   conditions: readonly string[],
 ): DocumentDefects {
+  const model = loadClientModel(type);
+  const active = new Set(conditions);
+  const paragraphs = type === 'msc'
+    ? model.paragraphs.map(p => mscParagraph(p, active))
+    : type === 'draft_survey' && active.has('inner_anchorage')
+      ? model.paragraphs.map(anchoredParagraph)
+      : model.paragraphs;
   return documentDefects(
     type === 'bqs' ? bqsTextParagraphs(docx) : documentParagraphs(docx),
-    loadClientModel(type),
-    new Set(conditions),
+    { ...model, paragraphs },
+    active,
   );
+}
+
+// Números do documento anotado do cliente. As exceções dependem do dado
+// efetivo e continuam exigindo os demais números e o texto fixo da linha.
+const MSC_MEASUREMENT: Record<number, string> = {
+  131: 'purifier_temp', 132: 'purifier_flow', 133: 'purifier_bowl_freq',
+  137: 'temp_storage_infrared', 138: 'temp_service', 139: 'temp_do',
+  141: 'temp_engine_room', 142: 'temp_sea_water', 195: 'retained_after_last_discharge',
+};
+
+function mscParagraph(paragraph: ModelParagraph, active: Set<string>): ModelParagraph {
+  const { source, text } = paragraph;
+  if (source === 194 && active.has('unreported_last_discharge_date'))
+    return { ...paragraph, text: 'Period: Start date not reported, up to {*} {*}, {*} .' };
+  if (source === 207 && active.has('percentage_not_applicable'))
+    return { ...paragraph, text: text.replace(/\{\*\} %$/, 'N/A') };
+  const name = MSC_MEASUREMENT[source];
+  if (name && active.has(`unreported_${name}`))
+    return { ...paragraph, text: text.replace(/\{\*\}.*$/, 'Not reported') };
+  return paragraph;
+}
+
+// Somente a narrativa inicial e as leituras mudam no fundeio. Conservar a
+// ordem, a fase condicional e todas as demais exigências do Word do cliente.
+function anchoredParagraph(paragraph: ModelParagraph): ModelParagraph {
+  if (paragraph.source === 145)
+    return {
+      ...paragraph,
+      text: paragraph.text.replace('upon berthing at {*} Terminal, shed {*}', 'at Inner Anchorage'),
+      optional_slots: [3], // os dois campos de atracação não fazem parte desta frase
+    };
+  if ([147, 198, 248].includes(paragraph.source))
+    return { ...paragraph, text: 'Draft readings: Inner Anchorage.' };
+  return paragraph;
 }
 
 export class ClientModelGateError extends Error {

@@ -15,19 +15,18 @@ import { createClient } from '@/lib/supabase/server';
 import { transition } from '@/lib/state-machine';
 import {
   resolveReportData,
-  validate,
+  reviewIssues,
   type Issue,
   type ReportSpec,
   type FieldValue,
   type NumberFormatMap,
 } from '@naabsa/core';
-import { groupBySectionOrdered, resolveEffectiveNumberFormats } from '@/lib/effective-values';
+import { groupBySectionOrdered } from '@/lib/effective-values';
 import { loadReportSourceData } from '@/lib/report-source';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ReviewClient } from '@/components/review/ReviewClient';
 import { ReuploadPanel } from '@/components/review/ReuploadPanel';
 import { ResetToDraftButton } from '@/components/review/ResetToDraftButton';
-import { mergeReviewIssues, type AiReviewState } from '@/lib/ai-review';
 import { ReportProgress } from '@/components/reports/ReportProgress';
 
 interface PageProps {
@@ -47,7 +46,7 @@ export default async function ReviewPage({ params }: PageProps) {
   const { data: raw } = await supabase
     .from('reports')
     .select(
-      'id, status, variant, spreadsheet_path, extracted_data, operator_overrides, extracted_number_formats, operator_number_formats, extraction_issues, ai_review, data_revision, report_specs!reports_spec_id_fkey(spec)',
+      'id, status, variant, spreadsheet_path, extracted_data, operator_overrides, extracted_number_formats, operator_number_formats, extraction_issues, data_revision, report_specs!reports_spec_id_fkey(spec)',
     )
     .eq('id', id)
     .is('deleted_at', null)
@@ -65,7 +64,6 @@ export default async function ReviewPage({ params }: PageProps) {
     extracted_number_formats: NumberFormatMap | null;
     operator_number_formats: NumberFormatMap | null;
     extraction_issues: Issue[] | null;
-    ai_review: AiReviewState | null;
     data_revision: number;
     report_specs: { spec: ReportSpec } | { spec: ReportSpec }[] | null;
   };
@@ -142,17 +140,7 @@ export default async function ReviewPage({ params }: PageProps) {
 
   // Resolver effective data para validação inicial
   const effective = resolveReportData(spec, variant, extracted, overrides);
-  const initialIssues = mergeReviewIssues(
-    validate(effective, spec, variant),
-    row.extraction_issues,
-    effective,
-    original,
-    row.ai_review,
-    resolveEffectiveNumberFormats(
-      spec, variant, row.extracted_number_formats ?? {}, row.operator_number_formats ?? {}, overrides, extracted,
-    ),
-    { reportType: spec.report_type, overrides },
-  );
+  const initialIssues = reviewIssues(effective, spec, variant, row.extraction_issues, overrides);
 
   const totalFields = sections.reduce((acc, s) => acc + s.fields.length, 0);
 
@@ -196,9 +184,9 @@ export default async function ReviewPage({ params }: PageProps) {
           >
             {totalFields} campo{totalFields !== 1 ? 's' : ''}
             {spec.report_type === 'bqs' && ` · Mapeamento BQS v${spec.version}`}
-            {' · valor efetivo = '}
+            {' · '}
             <span style={{ color: 'var(--navy)', fontWeight: 600 }}>
-              override ?? extraído
+              Suas correções têm prioridade sobre a planilha
             </span>
           </p>
         </div>
@@ -211,7 +199,6 @@ export default async function ReviewPage({ params }: PageProps) {
         reportId={id}
         sections={sections}
         initialIssues={initialIssues}
-        initialAiReview={row.ai_review}
         initialRevision={row.data_revision}
       />
     </div>

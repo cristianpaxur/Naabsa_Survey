@@ -27,26 +27,6 @@ export interface EffectiveSection {
   fields: EffectiveField[];
 }
 
-/** Mapa de precisão usado para comparar a apresentação atual com o snapshot da IA. */
-export function resolveEffectiveNumberFormats(
-  spec: ReportSpec,
-  variant: string | null,
-  extractedFormats: NumberFormatMap,
-  operatorFormats: NumberFormatMap,
-  overrides: Record<string, FieldValue>,
-  extracted?: Record<string, FieldValue>,
-): NumberFormatMap {
-  const formats: NumberFormatMap = {};
-  const fields = collectFields(
-    spec, variant, spec.source.legacy_layout ? extracted : undefined,
-  );
-  for (const [name, def] of fields) {
-    const decimals = resolveDisplayDecimals(name, def, extractedFormats, operatorFormats, overrides);
-    if (decimals !== undefined) formats[name] = decimals;
-  }
-  return formats;
-}
-
 /**
  * Agrupa os campos efetivos por seção, respeitando a ordem de aparição no spec.
  *
