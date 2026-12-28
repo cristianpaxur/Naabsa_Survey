@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import sharp from 'sharp';
 
 const mocks = vi.hoisted(() => ({ service: vi.fn(), call: vi.fn(), enabled: vi.fn() }));
 vi.mock('../lib/supabase', () => ({ getServiceClient: mocks.service }));
@@ -9,7 +10,8 @@ vi.mock('../lib/llm', () => ({
 import { classifyPhotos, schedulePhotoClassification } from './classifyPhotos';
 
 type Row = Record<string, unknown>;
-function fakeService(photos: Row[]) {
+const jpeg = await sharp({ create: {width: 5, height: 5, channels: 3, background: '#336699'} }).jpeg().toBuffer();
+function fakeService(photos: Row[], bytes = jpeg) {
   let stage = 'in_review';
   const report = { spec_id: 'spec', status: stage, photo_review_revision: 2 };
   const from = (table: string) => {
@@ -41,10 +43,10 @@ function fakeService(photos: Row[]) {
     if (apply) Object.assign(photo!, { slot_id: args.p_slot_id, ai_suggested: true, ai_status: 'done' });
     return { data: apply, error: null };
   });
-  return { from, rpc, stage: (next: string) => { stage = next; }, storage: { from: () => ({ download: async () => ({ data: new Blob(['image']) }) }) } };
+  return { from, rpc, stage: (next: string) => { stage = next; }, storage: { from: () => ({ download: async () => ({ data: new Blob([new Uint8Array(bytes)]) }) }) } };
 }
 function row(id: string): Row {
-  return { id, report_id: 'report', processed_path: `${id}.jpg`, status: 'done', ai_status: 'pending',
+  return { id, report_id: 'report', processed_path: `report/photos/processed/${id}.jpg`, status: 'done', ai_status: 'pending',
     ai_run_id: null, ai_request_id: null, ai_job_id: null, ai_attempt: -1,
     slot_id: null, confirmed_by: null, removed_at: null };
 }
@@ -52,6 +54,32 @@ function row(id: string): Row {
 beforeEach(() => { vi.resetAllMocks(); mocks.enabled.mockReturnValue(true); });
 
 describe('classificação de fotos no worker', () => {
+  it.each(['report/spreadsheet.xlsx', 'report/photos/original/ok.jpg', 'another/photos/processed/ok.jpg'])(
+    'somente envia ao provedor uma foto processada do próprio relatório, recusa %s', async (path) => {
+      const photo = { ...row('ok'), processed_path: path };
+      mocks.service.mockReturnValue(fakeService([photo]));
+      await classifyPhotos({ reportId: 'report' });
+      expect(mocks.call).not.toHaveBeenCalled();
+      expect(photo).toMatchObject({ ai_status: 'error', slot_id: null });
+    });
+  it('recusa bytes de outro tipo mesmo sob nome JPEG', async () => {
+    const photo = row('ok');
+    mocks.service.mockReturnValue(fakeService([photo], Buffer.from('%PDF-1.7')));
+    await classifyPhotos({ reportId: 'report' });
+    expect(mocks.call).not.toHaveBeenCalled();
+    expect(photo.ai_status).toBe('error');
+  });
+  it('descarta conteúdo anexado ao JPEG antes de enviar a imagem', async () => {
+    const photo = row('ok');
+    const extra = Buffer.from('CONTEUDO-NAO-FOTOGRAFICO');
+    mocks.service.mockReturnValue(fakeService([photo], Buffer.concat([jpeg, extra])));
+    mocks.call.mockResolvedValue('{"slot_id":"cover"}');
+    await classifyPhotos({ reportId: 'report' });
+    const data = Buffer.from(mocks.call.mock.calls[0]![0].content[0].source.data, 'base64');
+    expect(data.includes(extra)).toBe(false);
+    expect((await sharp(data).metadata()).format).toBe('jpeg');
+    expect(photo.slot_id).toBe('cover');
+  });
   it('IA desligada não inicia classificação nem altera fotos', async () => {
     mocks.enabled.mockReturnValue(false);
     await classifyPhotos({ reportId: 'report' });

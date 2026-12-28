@@ -17,7 +17,10 @@ export * from './document-builder';
 export * from './draft-survey-intermediate';
 export * from './draft-survey-operation';
 export * from './draft-survey-sheet-images';
+export * from './report-word';
 export {
+  isValidPhotoCrop,
+  type PhotoCrop,
   serializePhotoAssignments,
   type PhotoAssignment,
 } from './photo-assignments';

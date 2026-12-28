@@ -89,7 +89,9 @@ function coerceNumber(raw: RawCellValue): CoerceResult {
 function coerceDate(raw: RawCellValue, date1904: boolean): CoerceResult {
   if (raw instanceof Date) return { value: dateToISO(raw) };
   if (typeof raw === 'number') {
-    if (raw < 0)
+    // O Excel não representa datas após 31/12/9999. Validar antes da
+    // conversão impede que NaN/Infinity ou uma data impossível entrem no Word.
+    if (!Number.isFinite(raw) || raw < 0 || raw >= (date1904 ? 2957004 : 2958466))
       return { value: null, error: `Serial de data inválido: ${raw}.` };
     return { value: excelSerialToISO(raw, date1904) };
   }

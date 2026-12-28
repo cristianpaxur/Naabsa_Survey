@@ -42,10 +42,22 @@ export function reviewIssues(
   overrides: Record<string, FieldValue>,
 ): Issue[] {
   const validation = validate(data, spec, variant);
-  const extraction = pendingExtractionIssues(persisted, overrides).filter(
-    issue => spec.report_type === 'bqs' || issue.level === 'warning' ||
-      ['__variant__', '__sheet__', '__fingerprint__'].includes(issue.field),
-  );
+  const extraction: Issue[] = [];
+  const active = new Map(collectFields(spec, variant, data));
+  for (const issue of pendingExtractionIssues(persisted, overrides)) {
+    if (spec.report_type === 'bqs' || issue.level === 'warning' ||
+        ['__variant__', '__sheet__', '__fingerprint__'].includes(issue.field)) {
+      extraction.push(issue);
+      continue;
+    }
+    // A revisão já cobre os campos obrigatórios. Erros de leitura de campos
+    // opcionais devem permanecer visíveis até correção ou recuperação da fonte.
+    const field = active.get(issue.field);
+    if (!field || validation.some(v => v.field === issue.field) || isCalculatedDifferenceField(issue.field)) continue;
+    const value = data[issue.field];
+    if (value == null || (field.type === 'enum' && !field.options.includes(String(value))))
+      extraction.push({ ...issue, level: field.required ? 'error' : 'warning' });
+  }
   const unique = new Map<string, Issue>();
   for (const issue of [...extraction, ...validation]) {
     unique.set(JSON.stringify([issue.field, issue.cell, issue.level, issue.message]), issue);
@@ -148,7 +160,7 @@ function mk(
 
 function validateField(name: string, field: FieldDef, v: FieldValue): Issue[] {
   const out: Issue[] = [];
-  const empty = v === null || v === '';
+  const empty = v === null || (typeof v === 'string' && !v.trim());
 
   if (field.required && empty) {
     out.push(

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validate } from './validate';
+import { validate, reviewIssues } from './validate';
 import { runExtraction } from './pipeline';
 import {
   sampleSpec,
@@ -164,3 +164,25 @@ function compareSpec(): ReportSpec {
     ],
   };
 }
+
+
+describe('revisão das falhas de leitura', () => {
+  const issue = { field: 'cargo_weight', cell: 'B5', origin: 'extraction' as const,
+    level: 'error' as const, message: 'Valor não numérico.' };
+  const selected = (value: number | null, overrides: Record<string, null | string | number>) =>
+    reviewIssues({ cargo_weight: value }, sampleSpec, null, [issue], overrides)
+      .filter(entry => entry.field === issue.field);
+
+  it('mostra valor opcional ilegível sem duplicar erro ou bloquear depois da correção', () => {
+    expect(selected(null, {})).toMatchObject([{ ...issue, level: 'warning' }]);
+    expect(selected(0, { cargo_weight: 0 })).toEqual([]);
+    expect(selected(null, { cargo_weight: '' })).toEqual([]);
+    expect(selected(null, { cargo_weight: null })).toMatchObject([{ ...issue, level: 'warning' }]);
+    expect(selected(100, {})).toEqual([]);
+  });
+  it('restaurar um campo do BQS também restaura o problema original de leitura', () => {
+    const spec = { ...sampleSpec, report_type: 'bqs' };
+    const issues = reviewIssues({ cargo_weight: null }, spec, null, [issue], { cargo_weight: null });
+    expect(issues).toContainEqual(issue);
+  });
+});

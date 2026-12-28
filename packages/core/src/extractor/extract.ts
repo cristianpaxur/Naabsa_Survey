@@ -29,7 +29,7 @@ import {
   isDraftSurveyIntermediateField,
 } from '../draft-survey-intermediate';
 import { resolveFieldValue } from '../resolveFieldValue';
-import { DRAFT_SURVEY_POSITIONS, draftPosition, partyFigure } from '../draft-survey-operation';
+import { DRAFT_SURVEY_POSITIONS, draftPosition, partyFigure, vesselFigureNotInformed } from '../draft-survey-operation';
 import {
   coerceField,
   isEmptyCell,
@@ -187,6 +187,10 @@ export function extract(
     }
     const cell = ws.getCell(resolved.address);
     const raw = normalizeWorksheetCell(cell);
+    if (spec.report_type === 'draft_survey' && vesselFigureNotInformed(name, raw)) {
+      data[name] = 'Not informed';
+      continue;
+    }
     const position = spec.report_type === 'draft_survey' && name === 'berthing_side'
       ? draftPosition(raw) : null;
     const res = coerceField(position ?? raw, field, { date1904 });
@@ -313,11 +317,38 @@ function recoverBqsVesselCloseVac(
   return { ...extracted, [BQS_VESSEL_CLOSE_VAC]: total };
 }
 
+// A conversão antiga lia "24,158.9" como 24.1589. Só há risco no padrão
+// inglês com um grupo de milhares e de um a três dígitos à esquerda da vírgula.
+function possibleLegacyLightShip(value: FieldValue | undefined): value is number {
+  return typeof value === 'number' && Math.abs(value) < 1000;
+}
+
+function recoverMscLightShip(
+  workbook: ExcelJS.Workbook,
+  spec: ReportSpec,
+  extracted: Record<string, FieldValue>,
+): Record<string, FieldValue> {
+  const saved = extracted.light_ship;
+  if (!possibleLegacyLightShip(saved)) return extracted;
+  const field = collectFields(spec, null).find(([name]) => name === 'light_ship')?.[1];
+  if (field?.type !== 'number' || field.row_anchor) return extracted;
+  const sheet = sheetOf(field.sheet, spec);
+  const cell = sheet && workbook.getWorksheet(sheet)?.getCell(field.cell);
+  const raw = cell && normalizeWorksheetCell(cell);
+  if (typeof raw !== 'string') return extracted;
+  const text = raw.replace(/\s/g, '');
+  if (!/^[+-]?\d{1,3},\d{3}\.\d+$/.test(text) ||
+      saved !== Number(text.replace('.', '').replace(',', '.'))) return extracted;
+  const corrected = coerceField(text, field).value;
+  return typeof corrected === 'number' ? { ...extracted, light_ship: corrected } : extracted;
+}
+
 export function needsReportSourceRecovery(
   spec: ReportSpec,
   variant: string | null,
   extracted: Record<string, FieldValue>,
 ): boolean {
+  if (spec.report_type === 'msc') return possibleLegacyLightShip(extracted.light_ship);
   if (spec.report_type === 'bqs')
     return (
       typeof extracted[BQS_VESSEL_CLOSE_VAC] === 'number' &&
@@ -329,6 +360,7 @@ export function needsReportSourceRecovery(
     draftSurveyIntermediateCargoSource(spec)
   ) return true;
   return collectFields(spec, variant, extracted).some(([name, field]) => {
+    if ((name === 'berthing_side' || /^(int|fin)_fig_vessel$/.test(name)) && extracted[name] == null) return true;
     const source = draftSurveyPhaseTimeSources.get(name);
     return source !== undefined && usesLegacyPhaseTime(field, source, spec);
   });
@@ -341,6 +373,7 @@ export function recoverReportSourceData(
   variant: string | null,
   extracted: Record<string, FieldValue>,
 ): Record<string, FieldValue> {
+  if (spec.report_type === 'msc') return recoverMscLightShip(workbook, spec, extracted);
   if (spec.report_type === 'bqs') return recoverBqsVesselCloseVac(workbook, spec, extracted);
   if (spec.report_type !== 'draft_survey') return extracted;
   const data = { ...extracted };
@@ -349,6 +382,16 @@ export function recoverReportSourceData(
     if (cargo !== undefined) data[DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD] = cargo;
   }
   for (const [name, field] of collectFields(spec, variant, data)) {
+    if ((name === 'berthing_side' || /^(int|fin)_fig_vessel$/.test(name)) && data[name] == null) {
+      const sheet = sheetOf(field.sheet, spec);
+      const cell = sheet && workbook.getWorksheet(sheet)?.getCell(field.cell);
+      if (cell) {
+        const raw = normalizeWorksheetCell(cell);
+        const position = name === 'berthing_side' && draftPosition(raw);
+        if (position) data[name] = position;
+        else if (vesselFigureNotInformed(name, raw)) data[name] = 'Not informed';
+      }
+    }
     const source = draftSurveyPhaseTimeSources.get(name);
     if (!source || field.type !== 'time' || field.row_anchor) continue;
     const matchesSource = sheetOf(field.sheet, spec) === source.sheet && field.cell === source.cell;
@@ -458,9 +501,9 @@ export function resolveVariant(
       issue: sheetIssue(`Aba '${vs.sheet}' (variant_source) não encontrada.`),
     };
   }
-  const raw = normalizeCell(ws.getCell(vs.cell).value);
+  const raw = normalizeWorksheetCell(ws.getCell(vs.cell));
   const key = raw === null ? '' : String(raw).trim();
-  const mapped = vs.map[key];
+  const mapped = Object.entries(vs.map).find(([name]) => name.trim().toLowerCase() === key.toLowerCase())?.[1];
   if (mapped === undefined) {
     return {
       variant: null,

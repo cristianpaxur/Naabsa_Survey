@@ -30,7 +30,14 @@ export function draftReadingsText(data: Data): string {
 }
 
 export function draftCargo(value: FieldValue | undefined): string {
-  return String(value || '—').trim().replace(/\s+in\s+bulk[.]?$/i, '');
+  return String(value ?? '').trim().replace(/\s+in\s+bulk[.]?$/i, '') || '—';
+}
+
+/** DS FINAL/INTERMEDIATE!I38 admite esta declaração explícita do navio.
+ * Célula em branco e número inválido continuam exigindo conferência. */
+export function vesselFigureNotInformed(name: string, raw: unknown): boolean {
+  return /^(?:int|fin)_fig_vessel$/.test(name) && typeof raw === 'string' &&
+    /^not\s+informed\.?$/i.test(raw.trim());
 }
 
 /**

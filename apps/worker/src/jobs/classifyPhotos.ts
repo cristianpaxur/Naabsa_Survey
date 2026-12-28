@@ -7,6 +7,7 @@
  * descartado. Nunca envia a foto ORIGINAL (RF-38). Falha não bloqueia (RNF-06).
  */
 import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import { getServiceClient } from '../lib/supabase';
 import type { ReportSpec, PhotoSlot } from '@naabsa/core';
 import {
@@ -234,13 +235,22 @@ export async function classifyPhotos(
     if (claimError) throw claimError;
     if (!claimed?.length) continue;
     try {
-      if (!photo.processed_path)
+      const prefix = reportId + '/photos/processed/';
+      if (
+        !photo.processed_path?.startsWith(prefix) ||
+        !/^[\w-]+\.jpe?g$/i.test(photo.processed_path.slice(prefix.length))
+      )
         throw new Error('Foto processada indisponível.');
       const { data: blob, error: downloadError } = await svc.storage
         .from(BUCKET)
         .download(photo.processed_path);
       if (downloadError || !blob)
         throw new Error('Não foi possível carregar a foto para análise.');
+      // Envia apenas pixels decodificados, sem metadados ou anexos após o JPEG.
+      const image = sharp(Buffer.from(await blob.arrayBuffer()));
+      if ((await image.metadata().catch(() => null))?.format !== 'jpeg')
+        throw new Error('A foto processada não é um JPEG válido.');
+      const jpeg = await image.jpeg({ quality: 90 }).toBuffer();
       const response = await callLLM(
         {
           purpose: 'photo_classify',
@@ -251,7 +261,7 @@ export async function classifyPhotos(
               source: {
                 type: 'base64',
                 media_type: 'image/jpeg',
-                data: Buffer.from(await blob.arrayBuffer()).toString('base64'),
+                data: jpeg.toString('base64'),
               },
             },
             { type: 'text', text: buildPrompt(slots) },

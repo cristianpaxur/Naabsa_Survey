@@ -21,7 +21,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { validateSpec } from '../spec-schema/validateSpec';
 import { runExtraction } from './pipeline';
-import { collectFields } from './extract';
+import { collectFields, recoverReportSourceData, needsReportSourceRecovery, resolveVariant } from './extract';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturesRoot = join(here, '../../../../tests/fixtures');
@@ -39,6 +39,23 @@ beforeAll(async () => {
 
   workbook = new ExcelJS.Workbook();
   await workbook.xlsx.readFile(xlsxPath);
+});
+
+describe('Conferência da fonte MSC anterior ao suporte a números em inglês', () => {
+  it('recupera na revisão e no Word somente o Light ship com erro antigo comprovado', () => {
+    const msc = JSON.parse(readFileSync(join(fixturesRoot, 'specs/msc.v1.json'), 'utf-8'));
+    const wb = new ExcelJS.Workbook();
+    const cell = wb.addWorksheet('Summary').getCell('B35');
+    cell.value = '24,158.9';
+    const old = { light_ship: 24.1589 };
+    expect(needsReportSourceRecovery(msc, null, old)).toBe(true);
+    expect(recoverReportSourceData(wb, msc, null, old).light_ship).toBe(24158.9);
+    expect(old.light_ship).toBe(24.1589);
+    expect(needsReportSourceRecovery(msc, null, { light_ship: 24158.9 })).toBe(false);
+    expect(recoverReportSourceData(wb, msc, null, { light_ship: 26000 }).light_ship).toBe(26000);
+    cell.value = '24.158,9';
+    expect(recoverReportSourceData(wb, msc, null, old)).toEqual(old);
+  });
 });
 
 describe('CA-007b — extração limpa da planilha real Draft Survey', () => {
@@ -193,5 +210,49 @@ describe('CA-007b — extração limpa da planilha real Draft Survey', () => {
       m.some((row) => row.some((cell) => cell !== null)),
     );
     expect(nonEmpty.length, 'Menos da metade das tabelas têm dados').toBeGreaterThan(0);
+  });
+});
+
+describe('variações reais do Draft Survey', () => {
+  it('recupera C31 que a enumeração antiga descartou e conserva o lado já salvo', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(xlsxPath);
+    wb.getWorksheet('Capa')!.getCell('C31').value = 'Inner Anchorage';
+    const legacy = { ...runExtraction(wb, spec.spec).data, berthing_side: null };
+    expect(needsReportSourceRecovery(spec.spec, 'loading', legacy)).toBe(true);
+    expect(recoverReportSourceData(wb, spec.spec, 'loading', legacy).berthing_side).toBe('Inner Anchorage');
+    expect(recoverReportSourceData(wb, spec.spec, 'loading', {
+      ...legacy, berthing_side: 'Port Side',
+    }).berthing_side).toBe('Port Side');
+  });
+
+  it('mantém a declaração Not informed em I38 sem criar uma tonelagem', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(xlsxPath);
+    wb.getWorksheet('DS FINAL')!.getCell('I38').value = '  NOT INFORMED ';
+    const result = runExtraction(wb, spec.spec);
+    expect(result.data.fin_fig_vessel).toBe('Not informed');
+    expect(result.issues.filter(i => i.field === 'fin_fig_vessel')).toMatchObject([
+      { level: 'warning', cell: 'I38' },
+    ]);
+    const legacy = { ...result.data, fin_fig_vessel: null };
+    expect(needsReportSourceRecovery(spec.spec, 'loading', legacy)).toBe(true);
+    expect(recoverReportSourceData(wb, spec.spec, 'loading', legacy).fin_fig_vessel).toBe('Not informed');
+    wb.getWorksheet('DS FINAL')!.getCell('I38').value = null;
+    expect(runExtraction(wb, spec.spec).issues).toContainEqual(expect.objectContaining({
+      field: 'fin_fig_vessel', level: 'error',
+    }));
+  });
+
+  it('aceita variação de caixa do seletor de operação, sem chaves herdadas', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(xlsxPath);
+    const source = spec.spec.source.variant_source!;
+    const cell = wb.getWorksheet(source.sheet)!.getCell(source.cell);
+    const [key, mapped] = Object.entries(source.map)[0]!;
+    cell.value = key === key.toLowerCase() ? key.toUpperCase() : key.toLowerCase();
+    expect(resolveVariant(wb, spec.spec).variant).toBe(mapped);
+    cell.value = 'constructor';
+    expect(resolveVariant(wb, spec.spec).issue?.field).toBe('__variant__');
   });
 });

@@ -8,7 +8,7 @@
 import type { FieldDef, FieldValue, Issue, ReportSpec } from '../types';
 import { collectFields } from './extract';
 import { hasDraftSurveyIntermediate } from '../draft-survey-intermediate';
-import { draftPosition, isInnerAnchorage } from '../draft-survey-operation';
+import { draftPosition, isInnerAnchorage, vesselFigureNotInformed } from '../draft-survey-operation';
 
 const DRAFT_READINGS = [
   'fwd_mean',
@@ -323,6 +323,12 @@ export function validateClientModelFields(
   const issues: Issue[] = [];
   const unreported = spec.report_type === 'msc' ? mscUnreported(data) : [];
   for (const [name, field] of collectFields(spec, variant, data)) {
+    if (spec.report_type === 'draft_survey' && required.has(name) && vesselFigureNotInformed(name, data[name])) {
+      issues.push({
+        field: name, cell: field.cell, level: 'warning', origin: 'validation',
+        message: `${fieldSource(field, spec)} informa “Not informed”. O Word manterá essa indicação até você informar a quantidade do navio.`,
+      });
+    }
     if (!field.required && unreported.includes(name)) {
       issues.push({
         field: name, cell: field.cell, level: 'warning', origin: 'validation',

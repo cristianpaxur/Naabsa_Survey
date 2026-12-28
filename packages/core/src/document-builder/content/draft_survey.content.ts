@@ -31,7 +31,7 @@ import type { FieldValue } from '../../types';
 import { formatNumberWithDecimals } from '../../number-format';
 import { hasDraftSurveyIntermediate } from '../../draft-survey-intermediate';
 
-import { draftCargo, draftPartyFigures, draftReadingsText, isInnerAnchorage } from '../../draft-survey-operation';
+import { draftCargo, draftPartyFigures, draftReadingsText, isInnerAnchorage, vesselFigureNotInformed } from '../../draft-survey-operation';
 
 const W = 150;
 const H = 100;
@@ -183,6 +183,7 @@ export function buildDraftSurveyContent(
   const { data, photos, tables } = input;
   const numericField = (name: string, fallback?: number, suffix = '', grouped = false, signed = false): string => {
     const value = data[name];
+    if (vesselFigureNotInformed(name, value)) return 'Not informed';
     if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
     const number = formatNumberWithDecimals(
       signed ? Math.abs(value) : value, input.numberFormats?.[name] ?? fallback, grouped,

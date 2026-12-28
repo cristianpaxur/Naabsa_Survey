@@ -33,7 +33,7 @@ export function pendingExtractionIssues(
 ): Issue[] {
   return (issues ?? []).filter(
     (issue) =>
-      issue.origin === 'extraction' && !Object.hasOwn(overrides, issue.field),
+      issue.origin === 'extraction' && overrides[issue.field] == null,
   );
 }
 

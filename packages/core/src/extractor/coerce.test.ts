@@ -82,6 +82,16 @@ describe('coerceField — number (pt-BR)', () => {
 });
 
 describe('coerceField — date', () => {
+  it.each([NaN, Infinity, 1e200, 2958466])('não transforma o serial inválido %s em uma data', raw => {
+    const result = coerceField(raw, dateField);
+    expect(result.value).toBeNull();
+    expect(result.error).toMatch(/inválido/);
+  });
+  it('respeita o limite de data do Excel nos dois sistemas', () => {
+    expect(coerceField(2958465.5, dateField).value).toBe('9999-12-31');
+    expect(coerceField(2957003, dateField, { date1904: true }).value).toBe('9999-12-31');
+    expect(coerceField(2957004, dateField, { date1904: true }).value).toBeNull();
+  });
   it('serial Excel 44197 → 2021-01-01 (sistema 1900)', () => {
     expect(excelSerialToISO(44197)).toBe('2021-01-01');
     expect(coerceField(44197, dateField).value).toBe('2021-01-01');
