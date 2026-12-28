@@ -1,9 +1,16 @@
 # Naabsa Survey
 
-Aplicação interna para transformar planilhas de inspeção em relatórios: extração e revisão
-dos dados, fotos opcionais, edição do Word no Collabora e aprovação de uma versão para PDF.
-Os tipos disponíveis são **Draft Survey** (carga/descarga) e **MSC**. Os demais tipos,
-o editor administrativo de modelos e o SSO Entra ID ainda dependem de implementação.
+Aplicação interna para transformar planilhas de inspeção em relatórios **Draft Survey**
+(carga/descarga), **MSC** e **BQS**. Lê arquivos `.xlsx` e `.xlsm` de acordo com o
+modelo selecionado. A extração usa os resultados de fórmulas gravados no arquivo.
+O VBA da planilha não é executado.
+
+A [implementação 024](implementation/024-relatorios-deterministicos/spec.md) usa regras
+determinísticas nos dados, na montagem e na conferência do documento. A IA é opcional
+e limitada à classificação das fotos processadas. O operador pode baixar um rascunho
+em Word durante a revisão, antes de abrir o editor. Consulte as
+[opções de recuperação](docs/OPERACAO.md#recuperar-um-relatório) e a
+[validação local](implementation/024-relatorios-deterministicos/validation.md).
 
 As correções da auditoria de setembro estão na [implementação 015](implementation/015-correcao-integrada/spec.md).
 Consulte as [evidências de validação](implementation/015-correcao-integrada/validation.md)
@@ -12,14 +19,16 @@ e as [instruções para atualizar o ambiente](docs/CORRECOES_015.md) antes de pu
 ## Estrutura e funcionamento
 
 - `apps/web`: Next.js 15 / React 19, telas, APIs e host WOPI.
-- `apps/worker`: pg-boss, ExcelJS, Sharp/libheif, IA e LibreOffice.
+- `apps/worker` processa a fila, as imagens e a montagem e conversão do documento.
+- `packages/report-docx` preenche os mesmos modelos Word no servidor web e no worker.
 - `packages/core`: extração e validação em TypeScript, sem dependência do Next.js.
 - `packages/db`: schema Supabase, RLS, migrations e testes SQL.
 - `tests/golden`: conteúdo e contrato estrutural dos documentos DOCX gerados.
 
 O Supabase fornece Auth, Postgres e o bucket privado `reports`. O worker monta o DOCX
-inicial; o Collabora edita esse arquivo via WOPI. Cada salvamento publica uma nova versão.
-A aprovação fixa a versão usada pelo LibreOffice para gerar o PDF, preservando as edições.
+inicial e o Collabora o edita via WOPI. Cada salvamento publica uma nova versão.
+A aprovação fixa os bytes usados para gerar o PDF. O worker pode usar o Collabora
+para converter o arquivo e recorrer ao LibreOffice local em caso de falha.
 
 ## Desenvolvimento
 
@@ -50,13 +59,16 @@ pnpm test
 pnpm test:golden
 pnpm check:specs
 pnpm build
+pnpm test:flow
 ```
 
 Os testes padrão usam memória e mocks, incluindo SQL no PGlite. Não acessam Supabase
 externo. O golden confere conteúdo e estrutura do DOCX (página, estilos, cabeçalho,
 rodapé e ausência das marcações do modelo); a comparação raster do PDF continua sendo
 um aceite visual separado.
-Os testes contra Supabase, navegador, HEIC e LibreOffice têm requisitos próprios,
+O teste `test:flow` requer o build e o Chromium do Playwright instalado.
+Ele usa serviços simulados em loopback e mantém evidências locais em `tmp/report-flow`.
+Os testes contra Supabase, HEIC e LibreOffice têm requisitos próprios,
 descritos em [CORRECOES_015.md](docs/CORRECOES_015.md).
 
 ## Operação

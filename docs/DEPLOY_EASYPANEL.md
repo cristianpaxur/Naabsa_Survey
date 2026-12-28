@@ -13,7 +13,7 @@ e um serviço Collabora CODE para o editor. Para a atualização 015, siga tamb�
 | Serviço EasyPanel | Dockerfile | Domínio | Papel |
 |---|---|---|---|
 | **web** | `Dockerfile.web` (na raiz) | sim (público) | Next.js — UI, API, server actions |
-| **worker** | `Dockerfile.worker` (na raiz) | **não** | pg-boss — fotos, PDF, prints, IA, retenção |
+| **worker** | `Dockerfile.worker` (na raiz) | **não** | pg-boss — fotos, Word, PDF, prints e retenção |
 | **collabora** | imagem Collabora CODE homologada | sim (editor) | LibreOffice no navegador / WOPI |
 
 - **Supabase** (gerenciado, nuvem): Postgres (+ pg-boss), Auth, Storage. Não é serviço do EasyPanel.
@@ -76,7 +76,7 @@ e um serviço Collabora CODE para o editor. Para a atualização 015, siga tamb�
   SUPABASE_SERVICE_ROLE_KEY=<service role key>
   DATABASE_URL=postgresql://postgres.<ref>:<senha-URL-encodada>@<host>:5432/postgres
   APP_BASE_URL=http://web:3000
-  # IA (opcional — off por padrão):
+  # IA opcional somente para classificação de fotos processadas
   AI_ENABLED=false
   AI_PROVIDER=anthropic
   # ANTHROPIC_API_KEY=...   (se anthropic)
@@ -103,7 +103,7 @@ e um serviço Collabora CODE para o editor. Para a atualização 015, siga tamb�
 | `SUPABASE_SERVICE_ROLE_KEY` | ✅ | ✅ | runtime | admin; nunca no browser |
 | `DATABASE_URL` | ✅ | ✅ | runtime | pg-boss; ver **pooler/senha** abaixo |
 | `APP_BASE_URL` | — | opcional | runtime | fallback do logo; o padrão vem empacotado |
-| `AI_ENABLED`/`AI_PROVIDER`/`AI_MODEL` | — | ✅ | runtime | IA atrás de flag (off por padrão) |
+| `AI_ENABLED`/`AI_PROVIDER`/`AI_MODEL` | — | ✅ | runtime | IA opcional só em fotos (desligada por padrão) |
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | — | ✅ | runtime | conforme o provedor, se IA on |
 | `COLLABORA_URL` / `WOPI_PUBLIC_URL` / `WOPI_TOKEN_SECRET` | ✅ | — | runtime | editor, endereço de retorno e assinatura WOPI |
 
@@ -156,8 +156,13 @@ DATABASE_URL="postgresql://...:5432/postgres" pnpm --filter @naabsa/db migrate
 2. Aplique migrations, configure o runtime e faça deploy de web e worker da mesma revisão.
 3. Confira Collabora, logs e `/api/health/ready` autenticado como administrador ativo.
 
-Para **re-render das planilhas** de relatórios já existentes (ex.: após o fix dos 4
-blocos), reenvie a planilha no relatório — o job `render_sheets` regrava os PNGs.
+### Atualização 024
+
+A mudança não cria migração nem ativa um novo modelo. Compile **web e worker do mesmo commit**, com `packages/report-docx` e `templates` no contexto. Verifique o conteúdo do standalone do Next e o LibreOffice e o Poppler no worker. Se usar conversão remota, configure `COLLABORA_CONVERSION_URL` com a base interna do Collabora acessível pelo worker. O LibreOffice local atende falhas da conversão remota.
+
+Faça a troca coordenada com o envio de relatórios pausado. Aguarde os trabalhos ativos de geração e encerre os consumidores antigos antes de disponibilizar a nova web. O worker atualizado não consome `ai_review`. Confira se há mensagens antigas pendentes sem reativar a análise por IA. As prévias novas carregam a revisão do Word e as planilhas novas são versionadas. Não misture os serviços antigos com esses novos formatos.
+
+Em homologação, teste primeiro **Tentar de novo** nos relatórios que falharam antes de abrir o editor. O [guia de recuperação](OPERACAO.md#recuperar-um-relatório) explica quando criar outra versão ou substituir a planilha. Para voltar à versão anterior, pare os serviços juntos, preserve banco e arquivos e confira a compatibilidade de relatórios enviados desde a atualização. A versão antiga pode procurar apenas os caminhos fixos da planilha e da prévia. Não sobrescreva insumos, edições ou PDFs aprovados.
 
 ---
 
@@ -171,7 +176,7 @@ blocos), reenvie a planilha no relatório — o job `render_sheets` regrava os P
 - [ ] **Login** funciona com config pública injetada em runtime.
 - [ ] Collabora abre o Word, salva e permite aprovar a versão editada.
 - [ ] Fluxo feliz E2E: criar → upload planilha → revisar → fotos → aprovar → **PDF gerado e baixável**.
-- [ ] (Se IA on) `ai_call` registrado no `audit_log`; com IA off, fluxo idêntico.
+- [ ] As chamadas novas `ai_call` limitam-se a `photo_classify`. Geração sem IA também conferida.
 
 ---
 

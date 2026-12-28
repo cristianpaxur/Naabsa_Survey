@@ -11,7 +11,7 @@
 | Serviço | Imagem/origem | Papel |
 |---|---|---|
 | `app` | `apps/web` (Next.js standalone) | UI + rotas/API + server actions |
-| `worker` | `apps/worker` (tsx) | jobs pg-boss: fotos, PDF, prints, IA, retenção |
+| `worker` | `apps/worker` (tsx) | pg-boss, fotos, Word, PDF, prints e retenção |
 | `caddy` | `Caddyfile` | reverse proxy + TLS automático + headers |
 | `collabora` | Collabora CODE | editor Word no navegador; lê e grava via WOPI no app |
 | Supabase (gerenciado) | nuvem | Postgres (+ pg-boss), Auth, Storage (bucket `reports`) |
@@ -34,7 +34,7 @@ EasyPanel injeta variáveis no processo. Reinicie web e worker após alteraçõe
 | `APP_BASE_URL` | worker | não | fallback do logo; o logo padrão é empacotado no worker |
 | `SOFFICE_PATH` | worker | não | default detecta `soffice` no SO |
 | `LO_PROFILE_DIR` | worker | não | perfil do LibreOffice; container usa `/tmp/naabsa-lo` |
-| `AI_ENABLED` | worker | não | `false` por padrão; `true` liga a IA |
+| `AI_ENABLED` | worker | não | `false` por padrão. `true` permite sugerir posições e sinalizar problemas de qualidade das fotos |
 | `AI_PROVIDER` | worker | não | `anthropic` (default) ou `openai` |
 | `AI_MODEL` | worker | não | override; default por provedor (anthropic `claude-sonnet-4-6`, openai `gpt-4o`) |
 | `ANTHROPIC_API_KEY` | worker | se `AI_PROVIDER=anthropic` | chave da API Anthropic |
@@ -102,6 +102,21 @@ uma remoção destruiria metadados de apresentação já persistidos.
 Os passos 4–6 são o gate manual pós-deploy. Eles só devem ser executados no ambiente
 publicado após autorização explícita de deploy; a verificação local não os substitui.
 
+## Recuperar um relatório
+
+1. **Planilha e revisão.** Abra o relatório existente. Salve os cálculos no Excel antes de enviar um `.xlsx` ou `.xlsm`. A aplicação usa o resultado de fórmula armazenado no arquivo e remove o VBA da cópia de trabalho. Se uma aba, a identificação do modelo ou a operação estiver errada, confira a mensagem de envio. Na revisão, **Substituir planilha** preserva a revisão se o arquivo for inválido. Uma troca concluída descarta as correções manuais dos campos e mantém as fotos. Confira se elas pertencem à mesma vistoria.
+2. **Pendências.** Clique no campo na lista para corrigi-lo. Saia do campo ou pressione Enter para salvar. Limpar o campo e restaurar o original são ações diferentes. Confira os avisos, inclusive as medições ausentes. Falta de informação obrigatória impede a aprovação até a correção.
+3. **Rascunho.** Em Revisão, Fotos ou em caso de falha do editor, baixe o rascunho Word com os dados salvos. Ele é marcado para revisão, sem fotos, prints nem edições livres do editor. Se o modelo não puder ser preenchido, a ficha editável em Word preserva os dados para conferência. Esses downloads não aprovam o relatório.
+4. **Documento em edição.** Se o editor abrir, **Baixar Word** primeiro confirma o salvamento. Se ficar indisponível, baixe o último Word salvo. Uma sessão de edição ativa deve ser fechada antes de usar **Conferir Word salvo e gerar PDF**. Confira a prévia da versão indicada. Use **Baixar prévia** para abri-la no leitor de PDF se o visualizador do navegador não carregar. Se o arquivo estiver incompleto, gere a prévia de novo. Aprove explicitamente a versão conferida. Com a fila indisponível, mantenha a cópia Word e tente novamente quando o serviço voltar.
+5. **Novas correções.** Se já houver um Word, baixe a versão salva e escolha **Criar nova versão do Word** antes de alterar os campos. A versão anterior fica acessível. As edições livres do Word antigo precisam ser reaplicadas. No Draft Survey também crie nova versão se a seleção de fotos mudou.
+6. **Após a aprovação.** Se o PDF falhar, tente gerar novamente a partir da versão aprovada. Em **Histórico**, baixe o Word aprovado e o último PDF concluído inclusive depois da limpeza dos insumos, desde que os arquivos correspondentes estejam disponíveis.
+
+No **Draft Survey**, escolha **Inner Anchorage** se for fundeio. Não preencha bordo fictício nem zero para representar quantidade desconhecida. Só as quantidades informadas de terceiros aparecem na fase correspondente.
+
+No **BQS**, confira a aba `Barge` quando o fechamento for recusado. O modelo v3 aceita as planilhas originais de oito tanques e a planilha expandida. Na expandida, espere `AFTER RECEIVING` em B35 e `Total` em F30 e F49. A versão expandida também lê M32, M33, M51 e M52 para mostrar declarações e diferenças por etapa. O operador deve conferir os totais e manter os valores declarados separados dos medidos.
+
+A partir da implementação 024, nenhuma planilha, texto de relatório ou miniatura de página é enviada a um provedor de IA pelo motor. Apenas fotos processadas podem gerar sugestões opcionais. Falta de chave, erro do provedor e sugestões antigas de revisão de dados não impedem o processamento. Os registros históricos permanecem consultáveis.
+
 ## 4. Filas e jobs (pg-boss)
 
 Consumidos pelo `worker` (ver `apps/worker/src/index.ts`):
@@ -113,7 +128,6 @@ Consumidos pelo `worker` (ver `apps/worker/src/index.ts`):
 | `generate_pdf` | aprovação | 1 (LibreOffice) |
 | `preview_pdf` | botão Preview | 1 (LibreOffice) |
 | `render_sheets` | upload de planilha | 1 (LibreOffice) |
-| `ai_review` | pós-extração (no-op se IA off) | 2 |
 | `classify_photos` | pós-processamento de fotos (IA on) | 1 |
 | `retention_purge` | **cron diário 03:00** | 1 |
 
@@ -123,7 +137,7 @@ Consumidos pelo `worker` (ver `apps/worker/src/index.ts`):
 ## 5. Logs e diagnóstico
 
 ```bash
-docker compose logs -f worker   # jobs (process_photo, generate_pdf, ai_*, retention_purge)
+docker compose logs -f worker   # jobs (process_photo, generate_pdf, classify_photos, retention_purge)
 docker compose logs -f app      # requisições/erros do Next
 docker compose logs -f caddy    # TLS/proxy
 ```
@@ -140,7 +154,7 @@ verifica worker/fila, bucket e discovery do Collabora. Não chama o provedor de 
 - **Banco (Postgres/Supabase):** backups automáticos do plano Supabase (verificar retenção
   no painel). Para um dump manual: `pg_dump "$DATABASE_URL" > backup.sql`.
 - **Storage (bucket `reports`):** contém planilhas, fotos e PDFs. A política de retenção
-  (010/T-001) apaga aos 30 dias **fotos/planilha/prints**, preservando os **PDFs finais**
+  (010/T-001) apaga aos 30 dias **fotos, planilhas, prints e prévias temporárias**, preservando os **PDFs finais**
   (novos arquivos `final-v{n}-r{revision}.pdf`) e o `.docx`. Versões Word e snapshots
   aprovados são preservados; monitore seu crescimento. Para backup do Storage, usar a CLI do Supabase ou snapshot
   do bucket conforme o plano.
@@ -173,4 +187,6 @@ verifica worker/fila, bucket e discovery do Collabora. Não chama o provedor de 
 - [ ] Fluxo feliz E2E no ambiente: criar → upload → revisar → fotos → aprovar → **PDF gerado e baixável**.
 - [ ] Worker gera PDF (LibreOffice ok) e o cron `retention_purge` aparece agendado nos logs.
 - [ ] RAM/CPU sob carga dentro do orçamento do VPS (observar durante um lote real).
-- [ ] (Se IA on) `ai_call` registrado no `audit_log`; com IA off, fluxo idêntico.
+- [ ] Com IA ligada, apenas a classificação das fotos gera eventos `ai_call` com finalidade `photo_classify`.
+- [ ] Sem IA, o operador consegue distribuir as fotos manualmente e concluir o relatório.
+- [ ] O Word aprovado e o PDF mais recente estão disponíveis pelo Histórico.

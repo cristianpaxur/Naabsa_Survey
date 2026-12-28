@@ -1,0 +1,14 @@
+# 024 · Execução
+
+[Especificação](./spec.md) · [Evidências e roteiro](./validation.md)
+
+| Tarefa | Resultado | Estado |
+| --- | --- | --- |
+| T-001 | Reproduzir os dois bloqueios de Draft Survey e testar a planilha de referência MSC. | Concluída |
+| T-002 | Reservar a IA para fotos e tornar validação, normalização e controle de páginas determinísticos. | Concluída |
+| T-003 | Corrigir regras por operação e fase, valores opcionais MSC, BQS v3 de oito e dez tanques, recuperação de fontes legadas e revisão manual. | Concluída |
+| T-004 | Validar XLSM sem executar macros, proteger a substituição e separar imagens de planilhas sucessivas. | Concluída |
+| T-005 | Compartilhar modelos Word entre os serviços e expor downloads de rascunho, dados, versão anterior, salva e aprovada. | Concluída |
+| T-006 | Tratar indisponibilidade de editor, fila e conversor. Proteger salvamento, prévia, aprovação e geração por revisão. | Concluída |
+| T-007 | Exercitar a aplicação compilada com três tipos de relatório, conferir PDFs e registrar o procedimento de recuperação. | Concluída localmente |
+| T-008 | Publicar web e worker juntos com autorização. Homologar no ambiente conectado com os arquivos dos dois Draft Surveys, as fotos reais e o responsável pela emissão. | Pendente |
