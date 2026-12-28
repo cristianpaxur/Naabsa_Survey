@@ -1,8 +1,8 @@
 """Build the clean, editable Draft Survey DOCX template from the approved Word file.
 
-The source file is intentionally kept untouched.  This script performs only
-targeted OOXML edits in ``word/document.xml`` so Word's original page setup,
-headers, footers, styles, numbering, tables and drawing geometry survive.
+The source file is intentionally kept untouched. Replace the annotated body
+and remove its example photos, worksheets and image relationships. Preserve
+page setup, headers (including the logo), footers, styles and numbering.
 """
 
 from __future__ import annotations
@@ -393,6 +393,24 @@ def build_document_xml(xml: bytes) -> bytes:
     return rendered_xml
 
 
+def remove_example_images(relationships: bytes, document: bytes) -> tuple[bytes, set[str]]:
+    """The source hash pins these three assets. A header owns the separate logo."""
+    root = etree.fromstring(relationships)
+    used = set(etree.fromstring(document).xpath("//@r:*", namespaces=NS))
+    excluded = set()
+    for rel in list(root):
+        if rel.get("Type") != NS["r"] + "/image":
+            continue
+        if rel.get("Id") in used:
+            raise RuntimeError("A Draft Survey example image is still visible in the body")
+        excluded.add("word/" + rel.get("Target"))
+        root.remove(rel)
+    expected = {"word/media/image1.jpeg", "word/media/image2.emf", "word/media/image3.png"}
+    if excluded != expected:
+        raise RuntimeError(f"Unexpected Draft Survey reference images: {excluded}")
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True), excluded
+
+
 def main() -> int:
     if not SOURCE.exists():
         raise FileNotFoundError(SOURCE)
@@ -402,10 +420,15 @@ def main() -> int:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(SOURCE, "r") as zin:
         document_xml = build_document_xml(zin.read("word/document.xml"))
+        rels_path = "word/_rels/document.xml.rels"
+        rels, excluded = remove_example_images(zin.read(rels_path), document_xml)
+        replacements = {"word/document.xml": document_xml, rels_path: rels}
         memory = io.BytesIO()
         with zipfile.ZipFile(memory, "w") as zout:
             for item in zin.infolist():
-                payload = document_xml if item.filename == "word/document.xml" else zin.read(item.filename)
+                if item.filename in excluded:
+                    continue
+                payload = replacements.get(item.filename) or zin.read(item.filename)
                 zout.writestr(item, payload)
     OUTPUT.write_bytes(memory.getvalue())
     print(f"Created {OUTPUT} ({OUTPUT.stat().st_size} bytes)")

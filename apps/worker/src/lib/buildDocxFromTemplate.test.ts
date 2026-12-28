@@ -5,7 +5,7 @@ import { buildReportDocxFromTemplate } from './buildDocxFromTemplate';
 import { buildReportDocx, buildReportDocxLegacy } from './buildDocx';
 
 const PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lW8UqAAAAABJRU5ErkJggg==',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQI12NQSpv5HwAD8AIho+x3HQAAAABJRU5ErkJggg==',
   'base64',
 );
 
@@ -158,6 +158,59 @@ describe('buildReportDocxFromTemplate', () => {
         expect(borders, `${bookmark} ${side}`).toContain(`<w:${side} w:val="nil"`);
       }
     }
+  });
+
+  it.each([false, true])('excludes the reference vessel and source worksheets from the DOCX package (with photos: %s)', async (withPhotos) => {
+    const zip = new PizZip(await buildReportDocxFromTemplate({
+      data: {}, variant: 'loading', logo: null, acting: {},
+      coverPhoto: withPhotos ? PNG : null,
+      sheetImages: { initial: PNG, final: PNG },
+      phasePhotos: withPhotos ? { initial: [PNG], final: [PNG] } : {},
+    }));
+    const rels = zip.file('word/_rels/document.xml.rels')!.asText();
+    const body = zip.file('word/document.xml')!.asText();
+    for (const original of ['image1.jpeg', 'image2.emf', 'image3.png']) {
+      expect(zip.file('word/media/' + original), original).toBeNull();
+      expect(rels).not.toContain('media/' + original);
+    }
+    const media = Object.keys(zip.files).filter((name) => /^word\/media\/.+/.test(name));
+    expect(media).toContain('word/media/image4.jpg');
+    const embeds = [...body.matchAll(/r:embed="([^"]+)"/g)];
+    expect(embeds).toHaveLength(withPhotos ? 5 : 3);
+    const used = new Set(['word/media/image4.jpg']);
+    for (const [index, [, id]] of embeds.entries()) {
+      const rel = rels.match(new RegExp(`<Relationship [^>]*Id="${id}"[^>]*>`))![0];
+      const file = 'word/' + rel.match(/Target="([^"]+)"/)![1];
+      used.add(file);
+      const image = zip.file(file)!.asNodeBuffer();
+      const pixel = await sharp(image).ensureAlpha().raw().toBuffer();
+      expect([...pixel]).toEqual(!withPhotos && index === 0
+        ? [0, 0, 0, 0] : [34, 102, 153, 255]);
+    }
+    expect(new Set(media)).toEqual(used);
+  });
+
+  it('leaves empty photo and sheet frames transparent in an editable draft', async () => {
+    const zip = new PizZip(await buildReportDocxFromTemplate({
+      data: {}, variant: 'loading', logo: null, acting: {}, sheetImages: {}, phasePhotos: {},
+    }));
+    const frames = zip.file(/^word\/media\/image_generated_\d+\.png$/);
+    expect(frames).toHaveLength(3);
+    for (const frame of frames) {
+      const pixel = await sharp(frame.asNodeBuffer()).ensureAlpha().raw().toBuffer();
+      expect([...pixel]).toEqual([0, 0, 0, 0]);
+    }
+  });
+
+  it('does not embed a damaged PNG merely because it has the image signature', async () => {
+    const broken = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lW8UqAAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    await expect(buildReportDocxFromTemplate({
+      data: {}, variant: 'loading', logo: null, acting: {}, sheetImages: {}, phasePhotos: {},
+      coverPhoto: broken,
+    })).rejects.toThrow(/foto de capa/i);
   });
 
   it('renders image paragraphs as valid sibling paragraphs for Collabora', async () => {

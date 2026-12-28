@@ -68,7 +68,7 @@ describe('montagem inicial com CAS', () => {
       common: { fields: { delivered: { cell: 'A1', type: 'number', decimals: 0 },
         summer_dwt: { cell: 'A2', type: 'number', decimals: 3 } } }, by_variant: {},
     }, validations: [], photo_slots: [] };
-    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lW8UqAAAAABJRU5ErkJggg==', 'base64');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQI12NQSpv5HwAD8AIho+x3HQAAAABJRU5ErkJggg==', 'base64');
     const source = {
       from: (table: string) => {
         const query = {

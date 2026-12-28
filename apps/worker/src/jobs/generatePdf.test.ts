@@ -130,7 +130,7 @@ describe('precisão efetiva na montagem usada por working DOCX e PDF', () => {
       ),
     );
     const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lW8UqAAAAABJRU5ErkJggg==',
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQI12NQSpv5HwAD8AIho+x3HQAAAABJRU5ErkJggg==',
       'base64',
     );
     const stored = {
@@ -226,7 +226,7 @@ describe('precisão efetiva na montagem usada por working DOCX e PDF', () => {
       ),
     );
     const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lW8UqAAAAABJRU5ErkJggg==',
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQI12NQSpv5HwAD8AIho+x3HQAAAABJRU5ErkJggg==',
       'base64',
     );
     const render = vi
@@ -366,7 +366,7 @@ describe('precisão efetiva na montagem usada por working DOCX e PDF', () => {
         photo_slots: [],
       };
       const png = Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lW8UqAAAAABJRU5ErkJggg==',
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQI12NQSpv5HwAD8AIho+x3HQAAAABJRU5ErkJggg==',
         'base64',
       );
       const svc = {

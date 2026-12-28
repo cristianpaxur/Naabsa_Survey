@@ -41,8 +41,10 @@ export interface DocxInput {
 
 type NumericField = (name: string, fallback?: number, suffix?: string, grouped?: boolean, signed?: boolean) => string;
 
+// A fully transparent RGBA pixel preserves the approved frame size.
+// Both Word and LibreOffice must be able to decode the image stream.
 const EMPTY_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lW8UqAAAAABJRU5ErkJggg==',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQI12NgYGBgAAAABQABXvMqOgAAAABJRU5ErkJggg==',
   'base64',
 );
 const UNDERSIGNED_SURVEYOR = 'Mr. Wagner de Abreu';
@@ -794,8 +796,9 @@ export async function renderFromTemplate(
   const asPng = async (
     image: Buffer | null | undefined,
     displaySize: readonly [number, number],
+    label: string,
   ): Promise<Buffer> => {
-    if (image == null || image.length === 0) return EMPTY_PNG;
+    if (image == null) return EMPTY_PNG;
     try {
       const { default: sharp } = await import('sharp');
       return await sharp(image)
@@ -808,22 +811,19 @@ export async function renderFromTemplate(
         })
         .png({ compressionLevel: 9, adaptiveFiltering: true })
         .toBuffer();
-    } catch (error) {
-      // Compatibilidade com PNGs mínimos/legados que Word aceita apesar de CRC
-      // não canônico. JPEG/HEIC inválido continua falhando de forma explícita.
-      const isPng = image
-        .subarray(0, 8)
-        .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-      if (isPng) return image;
-      throw error;
+    } catch (cause) {
+      throw new Error(
+        `Não foi possível ler a ${label}. Confira a imagem e tente novamente.`,
+        { cause },
+      );
     }
   };
   const images = new Map<string, Buffer>();
   const fixedImages = await Promise.all([
-    asPng(input.coverPhoto, scaledSize(COVER_IMAGE_SIZE, photoScale)),
-    asPng(input.sheetImages.initial, [684, 264]),
-    asPng(hasIntermediate ? input.sheetImages.intermediate : null, [684, 244]),
-    asPng(input.sheetImages.final, [684, 244]),
+    asPng(input.coverPhoto, scaledSize(COVER_IMAGE_SIZE, photoScale), 'foto de capa'),
+    asPng(input.sheetImages.initial, [684, 264], 'imagem da planilha inicial'),
+    asPng(hasIntermediate ? input.sheetImages.intermediate : null, [684, 244], 'imagem da planilha intermediária'),
+    asPng(input.sheetImages.final, [684, 244], 'imagem da planilha final'),
   ]);
   images.set('coverPhoto', fixedImages[0]!);
   images.set('sheetInitial', fixedImages[1]!);
@@ -837,6 +837,7 @@ export async function renderFromTemplate(
         photoCounts.initial > 1
           ? photoGridMetrics(photoCounts.initial, photoScale).imageSize
           : scaledSize(SINGLE_PHOTO_SIZE, photoScale),
+        `foto ${index + 1} da etapa inicial`,
       ),
     );
   for (const [index, photo] of intermediatePhotos.entries())
@@ -847,6 +848,7 @@ export async function renderFromTemplate(
         photoCounts.intermediate > 1
           ? photoGridMetrics(photoCounts.intermediate, photoScale).imageSize
           : scaledSize(SINGLE_PHOTO_SIZE, photoScale),
+        `foto ${index + 1} da etapa intermediária`,
       ),
     );
   for (const [index, photo] of (input.phasePhotos.final ?? []).entries())
@@ -857,12 +859,17 @@ export async function renderFromTemplate(
         photoCounts.final > 1
           ? photoGridMetrics(photoCounts.final, photoScale).imageSize
           : scaledSize(SINGLE_PHOTO_SIZE, photoScale),
+        `foto ${index + 1} da etapa final`,
       ),
     );
   const imageModule = new ImageModule({
     centered: false,
     fileType: 'docx',
-    getImage: (tagValue) => images.get(String(tagValue)) ?? EMPTY_PNG,
+    getImage: (tagValue) => {
+      const image = images.get(String(tagValue));
+      if (!image) throw new Error('Imagem do Draft Survey não encontrada. Confira as fotos e a planilha.');
+      return image;
+    },
     getSize: (_image, _tagValue, tagName) => {
       if (tagName === 'coverPhoto')
         return [...scaledSize(COVER_IMAGE_SIZE, photoScale)];
