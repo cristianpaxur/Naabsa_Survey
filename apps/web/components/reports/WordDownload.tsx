@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 type SaveFirst = (next: (receipt?: string) => Promise<void>) => Promise<void>;
 
@@ -11,6 +11,7 @@ interface WordDownloadProps {
   revision?: number;
   disabled?: boolean;
   label?: string;
+  description?: string;
   contrast?: boolean;
   saveFirst?: SaveFirst;
   receipt?: string;
@@ -18,8 +19,9 @@ interface WordDownloadProps {
 
 /** A falha de download permanece na tela atual, inclusive com o editor aberto. */
 export function WordDownload({
-  reportId, draft = false, previous = false, revision, disabled, label, contrast, saveFirst, receipt,
+  reportId, draft = false, previous = false, revision, disabled, label, description, contrast, saveFirst, receipt,
 }: WordDownloadProps) {
+  const descriptionId = useId();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -65,6 +67,7 @@ export function WordDownload({
   return (
     <div style={{ display: 'grid', gap: 6 }}>
       <button type="button" disabled={busy || disabled} onClick={() => void run()}
+        aria-describedby={description ? descriptionId : undefined}
         style={{
           minHeight: 38, padding: '7px 14px', borderRadius: 9, fontSize: 13, fontWeight: 700,
           color: contrast ? '#fff' : 'var(--navy)', background: contrast ? 'transparent' : '#fff',
@@ -73,6 +76,11 @@ export function WordDownload({
         }}>
         {busy ? 'Preparando Word…' : label ?? (draft ? 'Baixar rascunho Word' : 'Baixar Word')}
       </button>
+      {description && (
+        <small id={descriptionId} style={{ fontSize: 12, lineHeight: 1.4, color: '#625a51' }}>
+          {description}
+        </small>
+      )}
       {notice && (
         <span role="status" style={{ fontSize: 12, lineHeight: 1.4, maxWidth: 260, color: contrast ? '#fff' : '#8c3c21' }}>
           {notice}

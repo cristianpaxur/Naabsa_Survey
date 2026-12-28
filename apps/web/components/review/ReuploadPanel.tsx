@@ -118,7 +118,7 @@ export function ReuploadPanel({ reportId, replace, disabled }: UploadProps) {
         </button>
         {replace && (
           <button type="button" disabled={busy} onClick={() => dialog.current?.close()}
-            style={{ padding: '8px 10px', color: 'var(--navy)', cursor: 'pointer' }}>
+            className="review-text-action" style={{ padding: '8px 10px', fontSize: 13 }}>
             Cancelar
           </button>
         )}
@@ -145,14 +145,14 @@ export function ReuploadPanel({ reportId, replace, disabled }: UploadProps) {
   if (!replace) return panel;
   return (
     <>
-      <button type="button" disabled={disabled || busy}
+      <button type="button" className="review-text-action review-replace" disabled={disabled || busy}
+        aria-haspopup="dialog"
         onClick={() => {
           setError(null);
           setFile(null);
           if (inputRef.current) inputRef.current.value = '';
           dialog.current?.showModal();
-        }}
-        style={{ color: 'var(--navy)', textDecoration: 'underline', cursor: disabled ? 'default' : 'pointer', padding: 4, fontSize: 13 }}>
+        }}>
         Substituir planilha
       </button>
       <dialog ref={dialog} aria-labelledby="spreadsheet-heading"

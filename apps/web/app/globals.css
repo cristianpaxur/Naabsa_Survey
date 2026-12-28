@@ -235,6 +235,9 @@ button {
   cursor: pointer;
 }
 .review-field:focus-within { background: #f2f6fc; }
+.review-replace { padding: 7px; border-radius: 8px; font-size: 13px; text-underline-offset: 3px; }
+.review-replace:enabled:hover { background: #eaf0f8; }
+.review-text-action:disabled { opacity: .6; cursor: not-allowed; }
 .review-field input:focus, .review-field select:focus { outline: 2px solid var(--navy) !important; }
 @media (max-width: 800px) {
   .review-columns { flex-direction: column; align-items: stretch; }

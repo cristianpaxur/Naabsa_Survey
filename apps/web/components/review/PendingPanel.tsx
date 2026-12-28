@@ -191,15 +191,13 @@ export function PendingPanel({
         </p>
       )}
       <WordDownload reportId={reportId} draft revision={revision}
+        description="O rascunho inclui os dados salvos e as pendências, sem fotos."
         disabled={saving || isPending || unconfirmed > 0} />
       {replaceWordRevision !== undefined && (
         <ReuploadPanel reportId={reportId}
           replace={{ dataRevision: revision, wordRevision: replaceWordRevision }}
           disabled={saving || isPending || unconfirmed > 0} />
       )}
-      <small style={{ fontSize: 12, lineHeight: 1.4, color: 'var(--rocha)' }}>
-        Cópia dos dados salvos, sem fotos. Inclui as pendências para revisão.
-      </small>
       {fieldNames.length > 0 && (
         <nav aria-label="Ir para pendência" className="review-pending__links">
           {fieldNames.map(name => {

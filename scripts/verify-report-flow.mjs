@@ -319,6 +319,28 @@ try {
   const a = field('captain'),
     b = field('chief_engineer');
   const replace = btn('Substituir planilha');
+  const description = await draft.getAttribute('aria-describedby');
+  assert.ok(
+    description,
+    'O botão do rascunho precisa identificar o conteúdo da cópia.',
+  );
+  const hint = page.locator('[id="' + description + '"]');
+  assert.match(await hint.innerText(), /sem fotos/i);
+  for (const viewport of [
+    { width: 1280, height: 720 },
+    { width: 1490, height: 950 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const [button, details, change] = await Promise.all(
+      [draft, hint, replace].map((item) => item.boundingBox()),
+    );
+    assert.ok(button && details && change);
+    assert.ok(
+      button.y + button.height <= details.y &&
+        details.y + details.height <= change.y,
+    );
+    assert.ok(button.x >= 0 && button.x + button.width <= viewport.width);
+  }
   const dialogFile = page.locator('dialog input[type=file]');
   const submitReplacement = async (file) => {
     await replace.click();
