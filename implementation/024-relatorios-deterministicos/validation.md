@@ -61,11 +61,11 @@ Com a fila desligada, `pnpm test:flow` usa uma cópia de teste, aplica correçõ
 - Para a integração nativa, defina `RUN_LO_TESTS=1`, deixe as URLs do Collabora vazias e use um perfil LibreOffice de teste. Execute `pnpm --filter @naabsa/worker exec vitest run src/lib/soffice.integration.test.ts src/lib/buildDocxMsc.integration.test.ts --maxWorkers=1 --minWorkers=1`.
 - O diretório ignorado `tmp/report-flow/<cenário>` recebe documentos, capturas e logs para diagnóstico. Trate o conteúdo como privado. Para conferir o empacotamento standalone use `USE_STANDALONE=yes` com um build que preserve links do monorepo. A execução Windows usou uma cópia local com junções para os módulos empacotados.
 
-## Homologação conectada pendente
+## Homologação conectada em 28/12/2026
 
-- [ ] Usar web e worker desta mesma revisão. Seguir o [roteiro de publicação](../../docs/DEPLOY_EASYPANEL.md) e conferir os modelos ativos no ambiente de destino.
-- [ ] Reabrir as duas vistorias originais das capturas de tela, comparar os dados, fotos e textos com o operador e conferir os downloads. Os testes locais reproduzem as condições descritas nas imagens a partir de planilhas de referência.
+- [x] Publicar web e worker da mesma revisão e confirmar as versões ativas no ambiente de destino.
+- [x] Remontar as duas vistorias originais, comprovar que todas as fotos aparecem e validar os PDFs sem modificar documentos em uso. A aprovação do conteúdo continua com o operador.
 - [ ] Validar permissões entre usuários, armazenamento privado, bloqueio e salvamento em um Collabora conectado. Testar nova edição, revisão de fotos, cópia anterior e reabertura após falha de fila.
 - [ ] Confirmar com o responsável os avisos da XLSM de teste e os anexos do atendimento antes de qualquer emissão externa.
 
-Não houve publicação, alteração de dados de produção, ativação de modelo ou chamada a um provedor externo de IA. Consulte também o [guia do operador](../../docs/OPERACAO.md).
+A execução local acima foi seguida pela [publicação e conferência no servidor](../025-homologacao-word/validation.md). Consulte também o [guia do operador](../../docs/OPERACAO.md).

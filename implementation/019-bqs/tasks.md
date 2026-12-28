@@ -1,6 +1,6 @@
 # Tarefas — 019 BQS
 
-Estado em 23/10/2026: implementação e artefatos locais concluídos; aceite no destino pendente.
+Estado em 28/12/2026. A v5 está ativa para novos BQS. As notas abaixo registram as etapas anteriores.
 
 - [x] T-001 Inventariar XLSX/PDF, preservar originais e registrar hashes.
 - [x] T-002 Mapear 95 campos, quatro tabelas, eventos, amostras e cinco slots.
@@ -95,7 +95,7 @@ O [registro do deploy](deployment.md#publicação-do-bqs-v3-em-01122026) contém
 - [x] T-019 Comparar os anexos, mapear a planilha ampliada e corrigir os três
   totais do navio em uma cópia.
 - [x] T-020 Integrar a BQS v4 com dez tanques e os valores do inspetor por etapa.
-- [ ] T-021 Homologar no ambiente de destino e ativar a BQS v4.
+- [x] T-021 Substituída pela T-025. A v4 estava ativa na verificação inicial do servidor em 28/12/2026.
 
 ## Revisão de dados BQS em 08/12/2026
 
@@ -166,7 +166,7 @@ principal.
 
 - [x] T-024 Reconstruir o BQS como v5 a partir do Word anotado do cliente.
   O texto fixo é copiado run a run, e só os trechos destacados viram campos.
-- [ ] T-025 Homologar no ambiente de destino e ativar a BQS v5. Esta tarefa
+- [x] T-025 Homologar no ambiente de destino e ativar a BQS v5. [Concluída em 28/12/2026](../025-homologacao-word/validation.md). Esta tarefa
   substitui a T-021, porque a v5 usa a mesma extração da v4.
 - [x] T-026 Levar ao BQS v5 a trava do modelo do cliente antes do editor, como no
   Draft Survey e no MSC (implementação 023). A v3 e a v4 ficam como estão.

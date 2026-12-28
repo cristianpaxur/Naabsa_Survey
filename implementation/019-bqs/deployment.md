@@ -379,3 +379,7 @@ v3 como versão padrão para novos relatórios BQS.
 - [CI da revisão publicada](https://github.com/cristianpaxur/Naabsa_Survey/actions/runs/46651598120)
 - SHA256 do template `79c303183e97650c6962e54defd553f75dc871cb81105b63d5e674a44f2dd0e1`
 - SHA256 do PDF de homologação `7a47b6c11802a8de30db2c0e7cf35931dedfc81cde2b1a4eedb7d943f50ca535`
+
+## Publicação da v5 em 28/12/2026
+
+A consulta no destino confirmou a v4 ativa. A migração 0034 cadastrou a v5 sem mudar a seleção. Após os testes no servidor, a ativação em transação alterou somente o tipo BQS. A conferência pela API confirmou a v5 e os 21 BQS anteriores mantiveram suas versões. A auditoria contém um evento `bqs_v5_activated`. Consulte [a homologação 025](../025-homologacao-word/validation.md) para a sequência de verificações e o procedimento de retorno.

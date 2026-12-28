@@ -113,7 +113,11 @@ publicado após autorização explícita de deploy; a verificação local não o
 
 No **Draft Survey**, escolha **Inner Anchorage** se for fundeio. Não preencha bordo fictício nem zero para representar quantidade desconhecida. Só as quantidades informadas de terceiros aparecem na fase correspondente.
 
-No **BQS**, confira a aba `Barge` quando o fechamento for recusado. O modelo v3 aceita as planilhas originais de oito tanques e a planilha expandida. Na expandida, espere `AFTER RECEIVING` em B35 e `Total` em F30 e F49. A versão expandida também lê M32, M33, M51 e M52 para mostrar declarações e diferenças por etapa. O operador deve conferir os totais e manter os valores declarados separados dos medidos.
+Nos novos **BQS**, a versão 5 identifica as planilhas de oito e dez tanques. A calibração pode trazer N/A ou N/I. Confira todo aviso antes de emitir, inclusive os campos auxiliares que aparecem como “Not reported”. Confirme também o produto e o fornecedor mencionados no texto fixo do modelo. Os BQS anteriores conservam a versão de criação.
+
+No **Draft Survey**, a capa continua na primeira página. As fotos Initial, Intermediate (quando existir) e Final ficam juntas logo antes de Attachment. Para aplicar esse formato a um Word já salvo, preserve uma cópia e siga o passo 5 acima.
+
+No **BQS** legado, confira a aba `Barge` quando o fechamento for recusado. O modelo v3 aceita as planilhas originais de oito tanques e a planilha expandida. Na expandida, espere `AFTER RECEIVING` em B35 e `Total` em F30 e F49. A versão expandida também lê M32, M33, M51 e M52 para mostrar declarações e diferenças por etapa. O operador deve conferir os totais e manter os valores declarados separados dos medidos.
 
 A partir da implementação 024, nenhuma planilha, texto de relatório ou miniatura de página é enviada a um provedor de IA pelo motor. Apenas fotos processadas podem gerar sugestões opcionais. Falta de chave, erro do provedor e sugestões antigas de revisão de dados não impedem o processamento. Os registros históricos permanecem consultáveis.
 
