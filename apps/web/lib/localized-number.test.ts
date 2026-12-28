@@ -60,6 +60,11 @@ describe('parseLocalizedNumberDraft', () => {
     ['  ', { value: null }],
     ['abc', null],
     ['1..2', null],
+    ['1.2.3', null],
+    ['11,22,333', null],
+    ['1 2,34', null],
+    ['1.234.567', { value: 1234567, decimals: 0 }],
+    ['1,234,567', { value: 1234567, decimals: 0 }],
   ])('preserva valor e precisão de %s', (raw, expected) => {
     expect(parseLocalizedNumberDraft(raw)).toEqual(expected);
   });

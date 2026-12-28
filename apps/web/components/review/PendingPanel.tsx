@@ -11,12 +11,18 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Issue } from '@naabsa/core';
+import { WordDownload } from '@/components/reports/WordDownload';
+import { ReuploadPanel } from './ReuploadPanel';
 import { confirmData } from '@/lib/actions/review';
 
 interface PendingPanelProps {
   reportId: string;
   issues: Issue[];
   totalFields: number;
+  labels: Record<string, string>;
+  localErrors: Record<string, string>;
+  revision: number;
+  replaceWordRevision?: number;
   saving?: boolean;
 }
 
@@ -24,6 +30,10 @@ export function PendingPanel({
   reportId,
   issues,
   totalFields,
+  labels,
+  localErrors,
+  revision,
+  replaceWordRevision,
   saving = false,
 }: PendingPanelProps) {
   const router = useRouter();
@@ -32,15 +42,20 @@ export function PendingPanel({
 
   const errors = issues.filter((i) => i.level === 'error');
   const warnings = issues.filter((i) => i.level === 'warning');
-  const okCount = totalFields - new Set(issues.map((i) => i.field)).size;
+  const fieldNames = [...new Set([
+    ...Object.keys(localErrors), ...errors.map(i => i.field), ...warnings.map(i => i.field),
+  ])].filter(name => Object.hasOwn(labels, name));
+  const okCount = totalFields - fieldNames.length;
+  const unconfirmed = Object.keys(localErrors).length;
 
-  const hasErrors = errors.length > 0;
+  const hasErrors = errors.length > 0 || unconfirmed > 0;
   const hasWarnings = warnings.length > 0;
 
   function handleConfirm() {
     setServerError(null);
     startTransition(async () => {
-      const result = await confirmData(reportId);
+      const result = await confirmData(reportId, revision)
+        .catch(() => ({ error: 'Falha de conexão. Confira os dados e tente novamente.' }));
       if ('error' in result) {
         setServerError(result.error);
       } else {
@@ -50,9 +65,8 @@ export function PendingPanel({
   }
 
   return (
-    <aside
+    <aside className="review-pending" aria-label="Pendências da revisão"
       style={{
-        width: 260,
         flexShrink: 0,
         display: 'flex',
         flexDirection: 'column',
@@ -76,18 +90,18 @@ export function PendingPanel({
       <PendingCard
         count={errors.length}
         label={errors.length === 1 ? 'erro bloqueante' : 'erros bloqueantes'}
-        bg="#fef2f2"
-        fg="#bf2c30"
-        border="#fecaca"
+        bg={errors.length ? '#fef2f2' : '#f6f7f9'}
+        fg={errors.length ? '#bf2c30' : '#475466'}
+        border={errors.length ? '#fecaca' : '#dce1e6'}
       />
 
       {/* Card de avisos */}
       <PendingCard
         count={warnings.length}
         label={warnings.length === 1 ? 'aviso' : 'avisos'}
-        bg="#fffbeb"
-        fg="#8a6516"
-        border="#fde68a"
+        bg={warnings.length ? '#fffbeb' : '#f6f7f9'}
+        fg={warnings.length ? '#8a6516' : '#475466'}
+        border={warnings.length ? '#fde68a' : '#dce1e6'}
       />
 
       {/* Card OK */}
@@ -112,7 +126,13 @@ export function PendingPanel({
             lineHeight: 1.5,
           }}
         >
-          Há avisos, mas você pode seguir assim mesmo.
+          Confira os avisos antes de seguir. Eles não impedem a geração do relatório.
+        </div>
+      )}
+
+      {unconfirmed > 0 && (
+        <div role="alert" style={{ color: '#9b2a2c', fontSize: 13 }}>
+          Há edições sem salvar. Confira os campos destacados antes de continuar.
         </div>
       )}
 
@@ -167,8 +187,38 @@ export function PendingPanel({
             textAlign: 'center',
           }}
         >
-          Corrija os erros para continuar.
+          Selecione uma pendência para ir direto ao campo.
         </p>
+      )}
+      <WordDownload reportId={reportId} draft revision={revision}
+        disabled={saving || isPending || unconfirmed > 0} />
+      {replaceWordRevision !== undefined && (
+        <ReuploadPanel reportId={reportId}
+          replace={{ dataRevision: revision, wordRevision: replaceWordRevision }}
+          disabled={saving || isPending || unconfirmed > 0} />
+      )}
+      <small style={{ fontSize: 12, lineHeight: 1.4, color: 'var(--rocha)' }}>
+        Cópia dos dados salvos, sem fotos. Inclui as pendências para revisão.
+      </small>
+      {fieldNames.length > 0 && (
+        <nav aria-label="Ir para pendência" className="review-pending__links">
+          {fieldNames.map(name => {
+            const issue = issues.find(i => i.field === name && i.level === 'error')
+              ?? issues.find(i => i.field === name);
+            const blocking = localErrors[name] || issue?.level === 'error';
+            return (
+              <button key={name} type="button" data-level={blocking ? 'error' : 'warning'}
+                onClick={() => {
+                  const row = document.getElementById(`field-${name}`);
+                  row?.scrollIntoView({ block: 'center' });
+                  row?.querySelector<HTMLElement>('input, select')?.focus({ preventScroll: true });
+                }}>
+                <span>{labels[name]}</span>
+                <small>{localErrors[name] ? 'Não salvo' : issue?.cell ?? (blocking ? 'Erro' : 'Aviso')}</small>
+              </button>
+            );
+          })}
+        </nav>
       )}
     </aside>
   );

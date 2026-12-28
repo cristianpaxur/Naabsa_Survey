@@ -25,3 +25,14 @@ describe('horários na revisão de dados', () => {
     expect(input).not.toContain('disabled');
   });
 });
+
+it('associa cada entrada à pendência pelo nome e identifica o valor que pode ser restaurado', () => {
+  const html = renderToStaticMarkup(createElement(FieldRow, {
+    reportId: 'r1', name: 'vessel_name', value: 'Corrigido', isOverride: true,
+    def: { type: 'string', label: 'Navio', cell: 'B12', section: 'Dados' },
+    fieldIssues: [], onIssuesUpdated: vi.fn(), onSavingChanged: vi.fn(),
+  }));
+  expect(html).toContain('id="field-vessel_name"');
+  expect(html).toContain('aria-label="Navio"');
+  expect(html).toContain('Restaurar da planilha');
+});

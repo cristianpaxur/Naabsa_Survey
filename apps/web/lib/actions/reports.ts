@@ -1,10 +1,8 @@
 'use server';
 
-import { DRAFT_SURVEY_SHEET_PHASES, draftSurveySheetImagePath } from '@naabsa/core';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { audit } from '@/lib/audit';
-import { transition, type ReportStatus } from '@/lib/state-machine';
 import { supportsReport } from '@/lib/supported-reports';
 import { revalidatePath } from 'next/cache';
 
@@ -216,84 +214,5 @@ export async function permanentlyDeleteReport(
     `[reports] relatório ${reportId} excluído definitivamente por ${user.id}`,
   );
   revalidatePath('/trash');
-  return { ok: true };
-}
-
-/**
- * Reenvio de planilha (014/T-008, RF-005): volta a `draft` a partir de
- * `extracted`/`in_review` para refazer o upload NO MESMO relatório. Limpa
- * `operator_overrides` (referem-se à extração anterior — mantê-los sobre dados
- * novos é risco silencioso) e artefatos derivados (working.docx, preview,
- * sheets). Fotos permanecem (independem da planilha).
- */
-export async function resetToDraft(reportId: string): Promise<ActionResult> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { error: 'Sessão expirada.' };
-
-  const { data } = await supabase
-    .from('reports')
-    .select('status')
-    .eq('id', reportId)
-    .is('deleted_at', null)
-    .maybeSingle();
-  const status = (data as { status: string } | null)?.status as
-    | ReportStatus
-    | undefined;
-  if (!status) return { error: 'Relatório não encontrado.' };
-  if (status !== 'extracted' && status !== 'in_review') {
-    return {
-      error: 'O reenvio de planilha só vale antes da edição do documento.',
-    };
-  }
-
-  try {
-    await transition(supabase, reportId, status, 'draft', user.id);
-  } catch (err) {
-    return {
-      error:
-        err instanceof Error ? err.message : 'Falha ao reiniciar o relatório.',
-    };
-  }
-
-  const svc = createServiceClient();
-  await svc
-    .from('reports')
-    .update({
-      extracted_data: null,
-      extraction_issues: null,
-      extracted_number_formats: {},
-      operator_overrides: null,
-      operator_number_formats: {},
-      ai_review: null,
-      spreadsheet_path: null,
-      vessel_name: null,
-      working_docx_path: null,
-    } as never)
-    .eq('id', reportId);
-  await svc.storage
-    .from('reports')
-    .remove([
-      `${reportId}/working.docx`,
-      `${reportId}/preview.pdf`,
-      ...DRAFT_SURVEY_SHEET_PHASES.map((phase) =>
-        draftSurveySheetImagePath(reportId, phase),
-      ),
-      `${reportId}/sheets/initial.png`,
-      `${reportId}/sheets/intermediate.png`,
-      `${reportId}/sheets/final.png`,
-    ])
-    .catch(() => {
-      /* artefatos inexistentes */
-    });
-
-  await audit(supabase, {
-    reportId,
-    actor: user.id,
-    action: 'report_reset',
-    payload: { from: status, reason: 'reenvio de planilha' },
-  });
   return { ok: true };
 }

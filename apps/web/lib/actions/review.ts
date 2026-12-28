@@ -10,6 +10,8 @@
  */
 import { createClient } from '@/lib/supabase/server';
 import { audit } from '@/lib/audit';
+import { randomUUID } from 'node:crypto';
+import { belongsToReport } from '@/lib/word-versions';
 import { loadReportSourceData } from '@/lib/report-source';
 import { resolveDisplayDecimals, type NumberFormatMap } from '@naabsa/core/number-format';
 import {
@@ -17,6 +19,7 @@ import {
   resolveReportData,
   collectFields,
   isTimeValue,
+  parseDateString,
   type Issue,
   type ReportSpec,
   type FieldValue,
@@ -49,6 +52,7 @@ interface ReportRow {
   operator_number_formats: NumberFormatMap | null;
   extraction_issues: Issue[] | null;
   data_revision: number;
+  working_docx_path: string | null;
   spec: ReportSpec;
 }
 
@@ -59,9 +63,10 @@ async function fetchReport(
   const { data } = await supabase
     .from('reports')
     .select(
-      'id, status, variant, spreadsheet_path, extracted_data, operator_overrides, extracted_number_formats, operator_number_formats, extraction_issues, data_revision, report_specs!reports_spec_id_fkey(spec)',
+      'id, status, variant, spreadsheet_path, extracted_data, operator_overrides, extracted_number_formats, operator_number_formats, extraction_issues, data_revision, working_docx_path, report_specs!reports_spec_id_fkey(spec)',
     )
     .eq('id', reportId)
+    .is('deleted_at', null)
     .single();
 
   if (!data) return null;
@@ -78,6 +83,7 @@ async function fetchReport(
     operator_number_formats: NumberFormatMap | null;
     extraction_issues: Issue[] | null;
     data_revision: number;
+    working_docx_path: string | null;
     report_specs: { spec: ReportSpec } | { spec: ReportSpec }[] | null;
   };
 
@@ -101,6 +107,7 @@ async function fetchReport(
     operator_number_formats: raw.operator_number_formats,
     extraction_issues: raw.extraction_issues,
     data_revision: raw.data_revision,
+    working_docx_path: raw.working_docx_path,
     spec,
   };
 }
@@ -119,6 +126,7 @@ export async function setOverride(
   field: string,
   value: FieldValue,
   decimals?: number,
+  expectedRevision?: number,
 ): Promise<SetOverrideResult> {
   const supabase = await createClient();
   const {
@@ -128,9 +136,14 @@ export async function setOverride(
 
   const report = await fetchReport(supabase, reportId);
   if (!report) return { error: 'Relatório não encontrado.' };
+  if (expectedRevision !== undefined && report.data_revision !== expectedRevision)
+    return { error: 'Os dados mudaram em outra edição. Recarregue a página e confira a revisão.' };
   if (report.status !== 'in_review') {
     return { error: 'Relatório não está em revisão.' };
   }
+
+  if (report.working_docx_path)
+    return { error: 'Crie uma nova versão do Word antes de corrigir os dados.' };
 
   const currentOverrides = report.operator_overrides ?? {};
   const previousValue = currentOverrides[field] ?? null;
@@ -144,11 +157,22 @@ export async function setOverride(
   if (decimals !== undefined && (fieldDef[1].type !== 'number' || !Number.isInteger(decimals) || decimals < 0 || decimals > 100)) {
     return { error: 'As casas decimais devem ser um inteiro de 0 a 100 e só podem ser definidas para campos numéricos.' };
   }
-  if (fieldDef[1].type === 'number' && value !== null && (typeof value !== 'number' || !Number.isFinite(value))) {
-    return { error: 'Informe um número válido para este campo.' };
-  }
-  if (fieldDef[1].type === 'time' && value !== null && !isTimeValue(value)) {
-    return { error: 'Informe um horário válido no formato HH:MM.' };
+  // null restaura o original. A string vazia mantém uma limpeza explícita,
+  // inclusive para campos numéricos e horários (o zero continua sendo um dado).
+  if (value !== null && value !== '') {
+    const def = fieldDef[1];
+    if (def.type === 'number' && (typeof value !== 'number' || !Number.isFinite(value)))
+      return { error: 'Informe um número válido para este campo.' };
+    if (def.type === 'time' && !isTimeValue(value))
+      return { error: 'Informe um horário válido no formato HH:MM.' };
+    if (def.type === 'date' && (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value) || parseDateString(value) !== value))
+      return { error: 'Informe uma data válida.' };
+    if (def.type === 'enum' && (typeof value !== 'string' || !def.options.includes(value)))
+      return { error: 'Selecione uma das opções disponíveis.' };
+    if (def.type === 'boolean' && typeof value !== 'boolean')
+      return { error: 'Selecione Sim ou Não.' };
+    if (def.type === 'string' && typeof value !== 'string')
+      return { error: 'Informe um texto válido.' };
   }
 
   const newOverrides: Record<string, FieldValue> = {
@@ -157,7 +181,7 @@ export async function setOverride(
   };
   const previousFormat = report.operator_number_formats?.[field] ?? null;
   const newFormats: NumberFormatMap = { ...report.operator_number_formats };
-  if (value !== null && decimals !== undefined) newFormats[field] = decimals;
+  if (typeof value === 'number' && decimals !== undefined) newFormats[field] = decimals;
   else delete newFormats[field];
 
   // Valor e formato são persistidos juntos, sob a mesma revisão.
@@ -165,6 +189,7 @@ export async function setOverride(
     .from('reports')
     .update({ operator_overrides: newOverrides, operator_number_formats: newFormats } as never)
     .eq('id', reportId).eq('status', 'in_review').eq('data_revision', report.data_revision)
+    .is('deleted_at', null).is('working_docx_path', null)
     .select('data_revision, extraction_issues').maybeSingle();
 
   if (updateError) {
@@ -232,6 +257,7 @@ export async function getReviewStatus(reportId: string): Promise<SetOverrideResu
  */
 export async function confirmData(
   reportId: string,
+  expectedRevision?: number,
 ): Promise<ConfirmDataResult> {
   const supabase = await createClient();
   const {
@@ -241,6 +267,8 @@ export async function confirmData(
 
   const report = await fetchReport(supabase, reportId);
   if (!report) return { error: 'Relatório não encontrado.' };
+  if (expectedRevision !== undefined && report.data_revision !== expectedRevision)
+    return { error: 'Os dados mudaram em outra edição. Recarregue a página e confira a revisão.' };
   if (report.status !== 'in_review') {
     return { error: 'Relatório não está em revisão.' };
   }
@@ -272,4 +300,49 @@ export async function confirmData(
   });
 
   return { ok: true };
+}
+
+
+/** O texto livre do editor não pode ser reaplicado ao trocar os dados.
+ * A ação explícita preserva os bytes e o snapshot da última aprovação. */
+export async function startWordRevision(
+  reportId: string,
+  dataRevision: number,
+  wordRevision: number,
+): Promise<ConfirmDataResult> {
+  const client = await createClient();
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return { error: 'Sessão expirada. Faça login novamente.' };
+  const { data } = await client.from('reports')
+    .select('id, working_docx_path, working_docx_generation')
+    .eq('id', reportId).eq('status', 'in_review')
+    .eq('data_revision', dataRevision).eq('working_docx_revision', wordRevision)
+    .is('deleted_at', null).is('wopi_lock', null).maybeSingle();
+  const current = data as { working_docx_path: string | null; working_docx_generation: string } | null;
+  const conflict = { error: 'O documento mudou ou está em uso. Recarregue e confira a versão salva.' };
+  if (!current || !belongsToReport(reportId, current.working_docx_path)) return conflict;
+
+  // A referência precisa existir antes da troca. Se outro usuário vencer a
+  // disputa, esta geração nunca ficará ativa nem autorizará o download.
+  const nextGeneration = randomUUID();
+  try {
+    await audit(client, {
+      actor: user.id, reportId, action: 'word_version_archived',
+      payload: { path: current.working_docx_path, revision: wordRevision, nextGeneration },
+    });
+  } catch {
+    return { error: 'Não foi possível preservar o Word anterior. Tente novamente.' };
+  }
+  const { data: saved, error } = await client.from('reports').update({
+    working_docx_generation: nextGeneration,
+    working_docx_revision: wordRevision + 1,
+    working_docx_path: null,
+    working_docx_saved_at: null,
+  } as never)
+    .eq('id', reportId).eq('status', 'in_review')
+    .eq('data_revision', dataRevision).eq('working_docx_revision', wordRevision)
+    .eq('working_docx_generation', current.working_docx_generation)
+    .eq('working_docx_path', current.working_docx_path)
+    .is('deleted_at', null).is('wopi_lock', null).select('id').maybeSingle();
+  return !error && saved ? { ok: true } : conflict;
 }

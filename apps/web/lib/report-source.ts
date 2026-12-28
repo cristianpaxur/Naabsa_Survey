@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import {
-  needsReportSourceRecovery,
+  isReportSpreadsheet, needsReportSourceRecovery,
   recoverReportSourceData,
   type FieldValue,
   type ReportSpec,
@@ -16,7 +16,7 @@ export async function loadReportSourceData(
 ): Promise<Record<string, FieldValue>> {
   const data = extracted ?? {};
   if (
-    spreadsheetPath !== `${reportId}/spreadsheet.xlsx` ||
+    !isReportSpreadsheet(reportId, spreadsheetPath) ||
     !needsReportSourceRecovery(spec, variant, data)
   ) {
     return data;

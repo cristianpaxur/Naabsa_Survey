@@ -27,6 +27,8 @@ interface FieldRowProps {
   /** Callback para sincronizar issues globais após override. */
   onIssuesUpdated: (result: Exclude<SetOverrideResult, { error: string }>) => void;
   onSavingChanged: (saving: boolean) => void;
+  saveField?: (name: string, value: FieldValue, decimals?: number) => Promise<SetOverrideResult>;
+  onLocalError?: (name: string, message: string | null) => void;
 }
 
 export function FieldRow({
@@ -39,12 +41,19 @@ export function FieldRow({
   fieldIssues,
   onIssuesUpdated,
   onSavingChanged,
+  saveField,
+  onLocalError,
 }: FieldRowProps) {
   const [isPending, setIsPending] = useState(false);
   const [localValue, setLocalValue] = useState<FieldValue>(value);
   const [localIsOverride, setLocalIsOverride] = useState(isOverride);
   const [localDecimals, setLocalDecimals] = useState(displayDecimals);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, showSaveError] = useState<string | null>(null);
+  const [inputVersion, setInputVersion] = useState(0);
+  function setSaveError(message: string | null) {
+    showSaveError(message);
+    onLocalError?.(name, message);
+  }
 
   // Nível da issue mais grave para este campo
   const topIssue = fieldIssues.find((i) => i.level === 'error')
@@ -57,12 +66,13 @@ export function FieldRow({
   }
 
   async function handleChange(newVal: FieldValue, decimals?: number): Promise<{ draft?: string } | null> {
-    if (def.type !== 'number') setLocalValue(newVal);
     setSaveError(null);
     setIsPending(true);
     onSavingChanged(true);
     try {
-      const result = await setOverride(reportId, name, newVal, decimals);
+      const result = await (saveField
+        ? saveField(name, newVal, decimals)
+        : setOverride(reportId, name, newVal, decimals));
       if ('error' in result) {
         setSaveError(result.error);
         return null;
@@ -87,7 +97,7 @@ export function FieldRow({
   }
 
   return (
-    <div
+    <div id={`field-${name}`} className="review-field"
       style={{
         display: 'grid',
         gridTemplateColumns: '1fr 1fr',
@@ -142,6 +152,14 @@ export function FieldRow({
           )}
         </div>
 
+        {localIsOverride && (
+          <button type="button" className="review-text-action" disabled={isPending}
+            onClick={() => void handleChange(null).then(saved => {
+              if (saved) setInputVersion(version => version + 1);
+            })}>
+            Restaurar da planilha
+          </button>
+        )}
         {/* Issue inline */}
         {fieldIssues.map((issue, index) => (
           <div
@@ -179,8 +197,12 @@ export function FieldRow({
         ))}
 
         {saveError && (
-          <div style={{ marginTop: 4, fontSize: 11, color: '#bf2c30' }}>
-            {saveError}
+          <div role="alert" style={{ marginTop: 4, fontSize: 11, color: '#bf2c30' }}>
+            {saveError}{' '}
+            <button type="button" className="review-text-action" onClick={() => {
+              setSaveError(null);
+              setInputVersion(version => version + 1);
+            }}>Descartar edição local</button>
           </div>
         )}
       </div>
@@ -188,10 +210,12 @@ export function FieldRow({
       {/* Coluna direita: input */}
       <div>
         <FieldInput
+          key={inputVersion}
           def={def}
           value={localValue}
           displayDecimals={localDecimals}
-          onChange={handleChange}
+          onChange={(next, decimals) => handleChange(next ?? '', decimals)}
+          onInvalid={setSaveError}
           disabled={isPending}
           borderColor={borderColor()}
         />
@@ -222,6 +246,7 @@ interface FieldInputProps {
   onChange: (v: FieldValue, decimals?: number) => Promise<{ draft?: string } | null>;
   disabled: boolean;
   borderColor: string;
+  onInvalid: (message: string | null) => void;
 }
 
 function FieldInput({
@@ -231,6 +256,7 @@ function FieldInput({
   onChange,
   disabled,
   borderColor,
+  onInvalid,
 }: FieldInputProps) {
   const inputStyle: React.CSSProperties = {
     width: '100%',
@@ -248,15 +274,35 @@ function FieldInput({
 
   switch (def.type) {
     case 'string':
+    case 'date':
+    case 'time': {
+      const currentValue = typeof value === 'string' ? value : '';
       return (
         <input
-          type="text"
+          key={currentValue}
+          type={def.type === 'string' ? 'text' : def.type}
+          aria-label={def.label}
           style={inputStyle}
-          value={typeof value === 'string' ? value : ''}
+          defaultValue={currentValue}
           disabled={disabled}
-          onChange={(e) => onChange(e.target.value || null)}
+          onBlur={event => {
+            const input = event.currentTarget;
+            if (input.validity.badInput) {
+              onInvalid(def.type === 'date' ? 'Confira a data.' : 'Confira o horário.');
+              return;
+            }
+            const next = input.value.trim();
+            input.value = next;
+            if (next !== currentValue) void onChange(next);
+            else onInvalid(null);
+          }}
+          onKeyDown={event => {
+            if (event.key === 'Escape') event.currentTarget.value = currentValue;
+            if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur();
+          }}
         />
       );
+    }
 
     case 'number':
       return (
@@ -265,54 +311,15 @@ function FieldInput({
           decimals={displayDecimals}
           onChange={onChange}
           disabled={disabled}
+          onInvalid={onInvalid}
           inputStyle={inputStyle}
         />
       );
 
-    case 'date':
-      return (
-        <input
-          type="date"
-          style={{ ...inputStyle, fontFamily: 'var(--font-mono)' }}
-          value={typeof value === 'string' ? value : ''}
-          disabled={disabled}
-          onChange={(e) => onChange(e.target.value || null)}
-          onBlur={(e) => {
-            // Fallback: browser automation (Playwright fill+blur) may bypass
-            // React's onChange for date inputs; fire onChange if value drifted.
-            const newVal = e.target.value || null;
-            const currentVal = typeof value === 'string' ? value : null;
-            if (newVal !== currentVal) onChange(newVal);
-          }}
-        />
-      );
-
-    case 'time': {
-      const currentValue = typeof value === 'string' ? value : '';
-      return (
-        <input
-          key={currentValue}
-          type="time"
-          aria-label={def.label}
-          style={{ ...inputStyle, fontFamily: 'var(--font-mono)' }}
-          defaultValue={currentValue}
-          disabled={disabled}
-          onBlur={(event) => {
-            const input = event.currentTarget;
-            if (!input.validity.badInput && input.value !== currentValue) {
-              void onChange(input.value || null);
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') event.currentTarget.blur();
-          }}
-        />
-      );
-    }
-
     case 'enum':
       return (
         <select
+          aria-label={def.label}
           style={inputStyle}
           value={typeof value === 'string' ? value : ''}
           disabled={disabled}
@@ -330,8 +337,9 @@ function FieldInput({
     case 'boolean':
       return (
         <select
+          aria-label={def.label}
           style={inputStyle}
-          value={value === null ? '' : value ? 'true' : 'false'}
+          value={typeof value !== 'boolean' ? '' : value ? 'true' : 'false'}
           disabled={disabled}
           onChange={(e) => {
             const v = e.target.value;
@@ -352,13 +360,14 @@ interface LocalizedNumberInputProps {
   onChange: (value: FieldValue, decimals?: number) => Promise<{ draft?: string } | null>;
   disabled: boolean;
   inputStyle: React.CSSProperties;
+  onInvalid: (message: string | null) => void;
 }
 
 /**
  * Mantém o texto em edição localmente. Assim uma alteração só é persistida
  * ao sair do campo (ou pressionar Enter), sem desmontar o input a cada tecla.
  */
-function LocalizedNumberInput({ value, decimals, onChange, disabled, inputStyle }: LocalizedNumberInputProps) {
+function LocalizedNumberInput({ value, decimals, onChange, disabled, inputStyle, onInvalid }: LocalizedNumberInputProps) {
   const currentValue = typeof value === 'number' ? value : null;
   const [draft, setDraft] = useState(() => formatNumberDraft(currentValue, decimals));
   const originalDraft = useRef(draft);
@@ -382,18 +391,21 @@ function LocalizedNumberInput({ value, decimals, onChange, disabled, inputStyle 
   async function commit() {
     if (cancelCommit.current) {
       cancelCommit.current = false;
+      onInvalid(null);
       setIsEditing(false);
       resetDraft();
       return;
     }
     if (committing.current) return;
     if (draft === originalDraft.current) {
+      onInvalid(null);
       setIsEditing(false);
       return;
     }
     const parsed = resolveNumberDraftCommit(draft, originalDraft.current, currentValue);
     if (parsed === null) {
       setInputError('Informe um número válido com até 100 casas decimais.');
+      onInvalid('Número inválido. Confira a posição dos separadores.');
       return;
     }
     setInputError(null);
@@ -432,7 +444,6 @@ function LocalizedNumberInput({ value, decimals, onChange, disabled, inputStyle 
           }
         }}
       />
-      {inputError && <div role="alert" style={{ marginTop: 4, fontSize: 11, color: '#bf2c30' }}>{inputError}</div>}
     </>
   );
 }

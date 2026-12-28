@@ -26,7 +26,8 @@ import { loadReportSourceData } from '@/lib/report-source';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ReviewClient } from '@/components/review/ReviewClient';
 import { ReuploadPanel } from '@/components/review/ReuploadPanel';
-import { ResetToDraftButton } from '@/components/review/ResetToDraftButton';
+import { WordVersionPanel } from '@/components/reports/WordVersionPanel';
+import { previousWordPath } from '@/lib/word-versions';
 import { ReportProgress } from '@/components/reports/ReportProgress';
 
 interface PageProps {
@@ -46,7 +47,7 @@ export default async function ReviewPage({ params }: PageProps) {
   const { data: raw } = await supabase
     .from('reports')
     .select(
-      'id, status, variant, spreadsheet_path, extracted_data, operator_overrides, extracted_number_formats, operator_number_formats, extraction_issues, data_revision, report_specs!reports_spec_id_fkey(spec)',
+      'id, status, variant, spreadsheet_path, extracted_data, operator_overrides, extracted_number_formats, operator_number_formats, extraction_issues, data_revision, working_docx_path, working_docx_revision, working_docx_generation, report_specs!reports_spec_id_fkey(spec)',
     )
     .eq('id', id)
     .is('deleted_at', null)
@@ -57,6 +58,9 @@ export default async function ReviewPage({ params }: PageProps) {
   const row = raw as unknown as {
     id: string;
     status: string;
+    working_docx_path: string | null;
+    working_docx_revision: number;
+    working_docx_generation: string;
     variant: string | null;
     spreadsheet_path: string | null;
     extracted_data: Record<string, FieldValue> | null;
@@ -142,6 +146,8 @@ export default async function ReviewPage({ params }: PageProps) {
   const effective = resolveReportData(spec, variant, extracted, overrides);
   const initialIssues = reviewIssues(effective, spec, variant, row.extraction_issues, overrides);
 
+  const hasPrevious = row.working_docx_revision > 0 &&
+    Boolean(await previousWordPath(supabase, id, row.working_docx_generation));
   const totalFields = sections.reduce((acc, s) => acc + s.fields.length, 0);
 
   return (
@@ -151,7 +157,7 @@ export default async function ReviewPage({ params }: PageProps) {
         maxWidth: 1100,
       }}
     >
-      <ReportProgress current="review" />
+      <div style={{ marginBottom: 22 }}><ReportProgress current="review" /></div>
       {/* Header */}
       <div
         style={{
@@ -190,12 +196,18 @@ export default async function ReviewPage({ params }: PageProps) {
             </span>
           </p>
         </div>
-        <ResetToDraftButton reportId={id} />
         <StatusBadge status="in_review" />
       </div>
 
       {/* Conteúdo principal (client) */}
+      <WordVersionPanel
+        context="review" reportId={id} dataRevision={row.data_revision} hasPrevious={hasPrevious}
+        savedRevision={row.working_docx_path ? row.working_docx_revision : null}
+      />
       <ReviewClient
+        key={`${row.working_docx_generation}-${row.working_docx_revision}`}
+        wordRevision={row.working_docx_revision}
+        readOnly={Boolean(row.working_docx_path)}
         reportId={id}
         sections={sections}
         initialIssues={initialIssues}

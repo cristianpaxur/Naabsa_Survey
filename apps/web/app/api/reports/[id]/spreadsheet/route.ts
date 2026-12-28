@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import ExcelJS from 'exceljs';
+import { randomUUID } from 'node:crypto';
 import { runExtraction, resolveVariant, type ReportSpec } from '@naabsa/core';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { audit } from '@/lib/audit';
-import { transition } from '@/lib/state-machine';
+import { publishSpreadsheet, TransitionConflict } from '@/lib/state-machine';
 import { enqueueRenderSheets } from '@/lib/queue';
 import { rateLimit } from '@/lib/rate-limit';
 
@@ -16,7 +17,7 @@ const XLSX_MIME =
 /**
  * Upload da planilha + extração (RF-04..RF-10). Valida XLSX/XLSM, roda o motor do
  * @naabsa/core sobre o spec congelado, persiste extracted_data/issues (imutáveis)
- * + vessel_name, sobe o arquivo ao Storage e transiciona draft→extracted.
+ * + vessel_name. Também aceita substituição explícita durante a revisão.
  */
 export async function POST(
   req: NextRequest,
@@ -64,7 +65,7 @@ export async function POST(
 
   const { data: reportRow } = await supabase
     .from('reports')
-    .select('id,status,variant,spec_id')
+    .select('id,status,variant,spec_id,data_revision,working_docx_path,working_docx_revision,wopi_lock')
     .eq('id', id)
     .is('deleted_at', null)
     .maybeSingle();
@@ -73,6 +74,10 @@ export async function POST(
     status: string;
     variant: string | null;
     spec_id: string;
+    data_revision: number;
+    working_docx_path: string | null;
+    working_docx_revision: number;
+    wopi_lock: string | null;
   } | null;
   if (!report) {
     return NextResponse.json(
@@ -80,9 +85,15 @@ export async function POST(
       { status: 404 },
     );
   }
-  if (report.status !== 'draft') {
+  const replacement = form.has('replaceDataRevision') || form.has('replaceWordRevision');
+  const allowed = replacement
+    ? report.status === 'in_review' && report.working_docx_path === null && report.wopi_lock === null &&
+      form.get('replaceDataRevision') === String(report.data_revision) &&
+      form.get('replaceWordRevision') === String(report.working_docx_revision)
+    : report.status === 'draft';
+  if (!allowed) {
     return NextResponse.json(
-      { error: 'Este relatório já foi processado.' },
+      { error: 'A revisão mudou ou já existe um Word em uso. Atualize a página e confira a versão antes de substituir a planilha.' },
       { status: 409 },
     );
   }
@@ -126,7 +137,7 @@ export async function POST(
     resolvedVariant,
   );
 
-  // Erro de aba/fingerprint (RF-09): não persiste, mantém draft para novo upload.
+  // Formato incompatível preserva a revisão atual e permite tentar novamente.
   const blocking = issues.find(
     (i) => ['__fingerprint__', '__sheet__', '__variant__'].includes(i.field),
   );
@@ -139,32 +150,32 @@ export async function POST(
   await svc.storage.createBucket(BUCKET, { public: false }).catch(() => {
     /* bucket já existe */
   });
-  const path = `${id}/spreadsheet.xlsx`;
+  const path = `${id}/spreadsheets/${randomUUID()}.xlsx`;
   const { error: upErr } = await svc.storage
     .from(BUCKET)
-    .upload(path, buffer, { upsert: true, contentType: XLSX_MIME });
+    .upload(path, buffer, { upsert: false, contentType: XLSX_MIME });
   if (upErr) {
     return NextResponse.json(
-      { error: `Falha no upload: ${upErr.message}` },
-      { status: 500 },
+      { error: 'Falha ao armazenar a planilha. Os dados atuais foram mantidos. Tente novamente.' },
+      { status: 503 },
     );
   }
 
-  // Persiste resultado (extracted_data imutável após gravado — RF-10) + vessel_name.
-  const vessel = typeof data.vessel_name === 'string' ? data.vessel_name : null;
-  const { error: updErr } = await supabase
-    .from('reports')
-    .update({
-      extracted_data: data,
-      extracted_number_formats: numberFormats,
-      extraction_issues: issues,
-      vessel_name: vessel,
-      spreadsheet_path: path,
-      variant: resolvedVariant,
-    } as never)
-    .eq('id', id);
-  if (updErr) {
-    return NextResponse.json({ error: updErr.message }, { status: 500 });
+  try {
+    await publishSpreadsheet(supabase, id, user.id, {
+      path, specId: report.spec_id, variant: resolvedVariant, data, numberFormats, issues,
+      vesselName: typeof data.vessel_name === 'string' ? data.vessel_name : null,
+    }, report.data_revision, replacement ? report.working_docx_revision : undefined);
+  } catch (error) {
+    // Apenas o conflito confirmado deixa este arquivo sem referência.
+    // Falha de rede pode ocorrer depois do commit e não autoriza remoção.
+    if (error instanceof TransitionConflict) {
+      await svc.storage.from(BUCKET).remove([path]).catch(() => {});
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+    return NextResponse.json({
+      error: 'Não foi possível confirmar o envio. Recarregue o relatório antes de tentar novamente.',
+    }, { status: 503 });
   }
 
   const errors = issues.filter((i) => i.level === 'error').length;
@@ -186,7 +197,6 @@ export async function POST(
       warnings,
     },
   });
-  await transition(supabase, id, 'draft', 'extracted', user.id);
 
   // O Draft Survey também pode renderizar sob demanda se a fila estiver indisponível.
   if (spec.report_type === 'draft_survey') {

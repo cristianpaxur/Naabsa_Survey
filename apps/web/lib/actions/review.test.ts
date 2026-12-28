@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ExcelJS from 'exceljs';
-import { confirmData, getReviewStatus, setOverride } from './review';
+import { confirmData, getReviewStatus, setOverride, startWordRevision } from './review';
 import bqsSpec from '../../../../tests/fixtures/specs/bqs.v4.json';
 import draftSurveySpec from '../../../../tests/fixtures/specs/draft_survey.v1.json';
 import {
@@ -36,6 +36,7 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({
     };
     const query = { select: (columns: string) => { projection = columns; return query; },
       eq: (key: string, value: unknown) => { filters.push([key, value]); return query; },
+      is: (key: string, value: unknown) => { filters.push([key, value]); return query; },
       update: (value: Record<string, any>) => { patch = value; return query; },
       single: result, maybeSingle: result,
     }; return query;
@@ -44,7 +45,7 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({
 beforeEach(() => {
   memory.user = true; memory.concurrent = false; auditLog.mockClear();
   download.mockReset();
-  memory.row = { id: 'r1', status: 'in_review', variant: null, data_revision: 2, extracted_data: { imo: '111', vessel: 'Alpha', draft_fwd: 95 }, operator_overrides: {},
+  memory.row = { id: 'r1', status: 'in_review', deleted_at: null, working_docx_path: null, wopi_lock: null, variant: null, data_revision: 2, extracted_data: { imo: '111', vessel: 'Alpha', draft_fwd: 95 }, operator_overrides: {},
     extracted_number_formats: { summer_dwt: 2 }, operator_number_formats: {},
     extraction_issues: [{
       field: 'draft_fwd', origin: 'ai', level: 'warning', cell: 'C30',
@@ -341,4 +342,75 @@ describe('revisão integrada nas server actions', () => {
     expect(status.issues.filter(i => i.origin === 'ai')).toEqual([]);
   });
 
+});
+
+describe('integridade dos dados revisados', () => {
+  it.each([
+    ['date', '2026-02-29'], ['date', '03/10/2026'], ['boolean', 'false'],
+    ['enum', 'Outra opção'], ['string', 19], ['string', false],
+  ] as const)('rejeita um valor incompatível com %s sem alterar a revisão', async (type, value) => {
+    memory.row.report_specs.spec.source.common.fields.new_field = {
+      type, label: 'Novo campo', cell: 'A1', section: 'Dados', options: ['Opção'],
+    };
+    expect(await setOverride('r1', 'new_field', value)).toHaveProperty('error');
+    expect(memory.row.data_revision).toBe(2);
+    expect(auditLog).not.toHaveBeenCalled();
+  });
+
+  it('não sobrescreve uma revisão mais recente a partir de uma aba desatualizada', async () => {
+    expect(await setOverride('r1', 'vessel', 'Old', undefined, 1)).toHaveProperty('error');
+    expect(await confirmData('r1', 1)).toHaveProperty('error');
+    expect(memory.row.operator_overrides).toEqual({});
+    expect(auditLog).not.toHaveBeenCalled();
+  });
+
+  it('distingue limpeza explícita de restaurar o dado da planilha', async () => {
+    expect(await setOverride('r1', 'draft_fwd', '')).toMatchObject({ savedField: { value: '', isOverride: true } });
+    expect(await setOverride('r1', 'draft_fwd', null)).toMatchObject({ savedField: { value: 95, isOverride: false } });
+  });
+});
+
+
+describe('nova versão a partir da revisão', () => {
+  beforeEach(() => {
+    Object.assign(memory.row, {
+      working_docx_path: 'r1/working/original.docx', working_docx_revision: 7,
+      working_docx_generation: 'g1', working_docx_saved_at: '2026-05-01',
+      approved_docx_path: 'r1/working/approved.docx', approved_docx_revision: 3,
+    });
+  });
+
+  it('impede substituir dados silenciosamente de um Word já montado', async () => {
+    expect(await setOverride('r1', 'vessel', 'Beta', undefined, 2))
+      .toMatchObject({ error: expect.stringMatching(/nova versão/i) });
+    expect(memory.row.operator_overrides).toEqual({});
+  });
+  it('preserva o original e o aprovado, e permite corrigir a nova versão', async () => {
+    expect(await startWordRevision('r1', 2, 7)).toEqual({ ok: true });
+    expect(memory.row).toMatchObject({
+      working_docx_path: null, working_docx_saved_at: null, working_docx_revision: 8,
+      approved_docx_path: 'r1/working/approved.docx', approved_docx_revision: 3,
+      status: 'in_review', extracted_data: { vessel: 'Alpha' },
+    });
+    expect(memory.row.working_docx_generation).not.toBe('g1');
+    expect(auditLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'word_version_archived',
+      payload: expect.objectContaining({
+        path: 'r1/working/original.docx', revision: 7, nextGeneration: memory.row.working_docx_generation,
+      }),
+    }));
+    expect(await setOverride('r1', 'vessel', 'Beta', undefined, memory.row.data_revision))
+      .toHaveProperty('savedField.value', 'Beta');
+  });
+  it.each([{ working_docx_revision: 8 }, { data_revision: 3 }, { wopi_lock: 'editor' },
+    { deleted_at: '2026-05-02' }, { status: 'editing' }])('não invalida um Word inacessível ou em uso %j', async patch => {
+    Object.assign(memory.row, patch);
+    expect(await startWordRevision('r1', 2, 7)).toHaveProperty('error');
+    expect(memory.row.working_docx_path).toBe('r1/working/original.docx');
+  });
+  it('não perde a versão anterior se a auditoria estiver indisponível', async () => {
+    auditLog.mockRejectedValueOnce(new Error('offline'));
+    expect(await startWordRevision('r1', 2, 7)).toHaveProperty('error');
+    expect(memory.row.working_docx_path).toBe('r1/working/original.docx');
+  });
 });

@@ -5,6 +5,11 @@ import type { ReportSpec } from '@naabsa/core';
 
 const state = vi.hoisted(() => ({
   update: null as Record<string, unknown> | null,
+  lost: false,
+  row: {} as Record<string, unknown>,
+  storageFailure: false,
+  filters: [] as [string, unknown][],
+  removed: [] as string[],
   uploads: [] as Array<{
     bucket: string;
     path: string;
@@ -65,10 +70,12 @@ vi.mock('@/lib/supabase/server', () => ({
             )
               ? {
                   id: 'report-1',
-                  status: 'draft',
+                  status: 'draft', data_revision: 3,
                   variant: null,
                   spec_id: 'spec-1',
                   deleted_at: null,
+                  working_docx_path: null, working_docx_revision: 8, wopi_lock: null,
+                  ...state.row,
                 }
               : null,
           error: null,
@@ -98,12 +105,14 @@ vi.mock('@/lib/supabase/server', () => ({
             | ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
             | null,
         ) => {
-          if (operation === 'update' && table === 'reports')
-            state.update = update;
+          if (operation === 'update' && table === 'reports') {
+            state.filters = filters;
+            if (!state.lost) state.update = update;
+          }
           return Promise.resolve({
             data: null,
             error: null,
-            count: 1,
+            count: state.lost ? 0 : 1,
             status: 204,
             statusText: 'No Content',
           }).then(onfulfilled, onrejected);
@@ -122,12 +131,14 @@ vi.mock('@/lib/supabase/service', () => ({
         error: null,
       }),
       from: (bucket: string) => ({
+        remove: async (paths: string[]) => { state.removed.push(...paths); return { error: null }; },
         upload: async (
           path: string,
           body: Buffer,
           options: { upsert: boolean; contentType: string },
         ) => {
           state.uploads.push({ bucket, path, body, options });
+          if (state.storageFailure) return { data: null, error: { message: 'storage offline' } };
           return {
             data: { id: 'object-1', path, fullPath: `${bucket}/${path}` },
             error: null,
@@ -151,9 +162,6 @@ vi.mock('@/lib/audit', () => ({
     state.audits.push(entry);
   },
 }));
-vi.mock('@/lib/state-machine', () => ({
-  transition: vi.fn(async () => undefined),
-}));
 vi.mock('@/lib/queue', () => ({
   enqueueRenderSheets: vi.fn(async () => 'render-job-1'),
 }));
@@ -167,7 +175,12 @@ import { POST } from './route';
 
 beforeEach(() => {
   requestAiReview.mockClear();
+  state.row = {};
+  state.storageFailure = false;
   state.update = null;
+  state.lost = false;
+  state.removed = [];
+  state.filters = [];
   state.uploads = [];
   state.audits = [];
   state.spec = Object.freeze({
@@ -192,14 +205,81 @@ beforeEach(() => {
 });
 
 describe('POST /api/reports/[id]/spreadsheet', () => {
-  async function upload(body: BlobPart, filename = 'arquivo.xlsx') {
+  async function upload(body: BlobPart, filename = 'arquivo.xlsx', replace?: [number, number]) {
     const form = new FormData();
     form.set('file', new File([body], filename));
+    if (replace) {
+      form.set('replaceDataRevision', String(replace[0]));
+      form.set('replaceWordRevision', String(replace[1]));
+    }
     const request = new Request('http://localhost/api/reports/report-1/spreadsheet', {
       method: 'POST', body: form,
     });
     return POST(request as NextRequest, { params: Promise.resolve({ id: 'report-1' }) });
   }
+
+  async function replacement(revs: [number, number] = [3, 8]) {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('DADOS');
+    sheet.getCell('A1').value = 'PRECISION';
+    sheet.getCell('B2').value = 79;
+    return upload(await workbook.xlsx.writeBuffer() as BlobPart, 'nova.xlsx', revs);
+  }
+
+  it('reenvio substitui a planilha e limpa ajustes juntos, só depois de validar e armazenar', async () => {
+    state.row = { status: 'in_review', spreadsheet_path: 'report-1/spreadsheet.xlsx' };
+    expect((await replacement()).status).toBe(200);
+    expect(state.update).toMatchObject({
+      status: 'in_review', working_docx_revision: 9, extracted_data: { summer_dwt: 79 },
+      spreadsheet_path: state.uploads[0]!.path,
+      operator_overrides: null, operator_number_formats: {}, ai_review: null,
+    });
+    expect(state.update).not.toHaveProperty('working_docx_generation');
+    expect(state.filters).toEqual(expect.arrayContaining([
+      ['status', 'in_review'], ['data_revision', 3], ['working_docx_revision', 8],
+      ['working_docx_path', null], ['wopi_lock', null], ['deleted_at', null], ['spec_id', 'spec-1'],
+    ]));
+    expect(state.removed).toEqual([]);
+    expect(state.audits.some(e => e.action === 'spreadsheet_replaced')).toBe(true);
+  });
+
+  it('reenvio inválido ou falha no Storage não apaga revisão nem arquivos', async () => {
+    state.row = { status: 'in_review' };
+    expect((await upload('inválido', 'nova.xlsm', [3, 8])).status).toBe(422);
+    expect(state.uploads).toEqual([]);
+    state.storageFailure = true;
+    expect((await replacement()).status).toBe(503);
+    expect(state.update).toBeNull();
+    expect(state.removed).toEqual([]);
+    expect(state.audits).toEqual([]);
+  });
+
+  it('reenvio exige confirmação, a revisão atual, Word arquivado e ausência de sessão ativa', async () => {
+    state.row = { status: 'in_review' };
+    expect((await upload('antigo')).status).toBe(409);
+    expect((await replacement([2, 8])).status).toBe(409);
+    expect((await replacement([3, 7])).status).toBe(409);
+    state.row.working_docx_path = 'report-1/working.docx';
+    expect((await replacement()).status).toBe(409);
+    state.row = { status: 'in_review', wopi_lock: 'active' };
+    expect((await replacement()).status).toBe(409);
+    for (const status of ['draft', 'editing', 'approved', 'generated', 'purged']) {
+      state.row = { status };
+      expect((await replacement()).status).toBe(409);
+    }
+    expect(state.update).toBeNull();
+    expect(state.uploads).toEqual([]);
+  });
+
+  it('reenvio em conflito remove só a tentativa perdida', async () => {
+    state.row = { status: 'in_review', spreadsheet_path: 'report-1/spreadsheet.xlsx' };
+    state.lost = true;
+    expect((await replacement()).status).toBe(409);
+    expect(state.update).toBeNull();
+    expect(state.uploads).toHaveLength(1);
+    expect(state.removed).toEqual([state.uploads[0]!.path]);
+    expect(state.audits).toEqual([]);
+  });
 
   it('aceita .XLSM, guarda XLSX legível e mantém o cache de fórmula zero', async () => {
     const workbook = new ExcelJS.Workbook();
@@ -211,7 +291,12 @@ describe('POST /api/reports/[id]/spreadsheet', () => {
     expect(response.status).toBe(200);
     expect(state.update).toMatchObject({ extracted_data: { summer_dwt: 0 }, extracted_number_formats: { summer_dwt: 3 } });
     const stored = state.uploads[0]!;
-    expect(stored.path).toBe('report-1/spreadsheet.xlsx');
+    expect(stored.path).toMatch(/^report-1\/spreadsheets\/[0-9a-f-]{36}\.xlsx$/);
+    expect(stored.options.upsert).toBe(false);
+    expect(state.update).toMatchObject({ status: 'extracted', spreadsheet_path: stored.path });
+    expect(state.filters).toEqual(expect.arrayContaining([
+      ['status', 'draft'], ['data_revision', 3], ['deleted_at', null], ['spec_id', 'spec-1'],
+    ]));
     const decoded = new ExcelJS.Workbook();
     await decoded.xlsx.load(stored.body as unknown as ArrayBuffer);
     expect(decoded.getWorksheet('DADOS')!.getCell('B2').result).toBe(0);
@@ -236,6 +321,25 @@ describe('POST /api/reports/[id]/spreadsheet', () => {
     expect(response.status).toBe(422);
     expect((await response.json()).error).toContain('L4');
     expect(state.uploads).toEqual([]);
+  });
+
+  it('envio concorrente não sobrescreve a planilha vencedora nem suas imagens', async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('DADOS');
+    sheet.getCell('A1').value = 'PRECISION';
+    sheet.getCell('B2').value = 81;
+    const first = await upload(await workbook.xlsx.writeBuffer() as BlobPart);
+    expect(first.status).toBe(200);
+    const source = state.uploads[0]!.path;
+    const count = state.audits.length;
+    state.lost = true;
+    sheet.getCell('B2').value = 100;
+    const second = await upload(await workbook.xlsx.writeBuffer() as BlobPart);
+    expect(second.status).toBe(409);
+    expect(state.uploads[1]!.path).not.toBe(source);
+    expect(state.removed).toEqual([state.uploads[1]!.path]);
+    expect(state.update).toMatchObject({ spreadsheet_path: source, extracted_data: { summer_dwt: 81 } });
+    expect(state.audits).toHaveLength(count);
   });
 
   it('persiste a precisão exibida no Excel junto com os dados extraídos', async () => {

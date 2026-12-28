@@ -18,28 +18,22 @@ export function numberStateAfterSave(savedField?: {
 export function parseLocalizedNumberDraft(raw: string): { value: number | null; decimals?: number } | null {
   const value = raw.trim();
   if (value === '') return { value: null };
-  if (!/^[+-]?[\d\s.,]+$/.test(value)) return null;
-
-  const sign = value.startsWith('-') ? '-' : value.startsWith('+') ? '+' : '';
-  const unsigned = sign ? value.slice(1) : value;
-  const compact = unsigned.replace(/\s/g, '');
-  if (compact.split(/[.,]/).some((part) => part === '')) return null;
-  const lastComma = compact.lastIndexOf(',');
-  const lastDot = compact.lastIndexOf('.');
-  const decimalIndex = Math.max(lastComma, lastDot);
-  const decimals = decimalIndex < 0 ? 0 : compact.length - decimalIndex - 1;
-  if (decimals > 100) return null;
-
-  let normalized: string;
-  if (decimalIndex === -1) {
-    normalized = compact;
-  } else {
-    const integerPart = compact.slice(0, decimalIndex).replace(/[.,]/g, '');
-    const fractionPart = compact.slice(decimalIndex + 1).replace(/[.,]/g, '');
-    normalized = `${integerPart}.${fractionPart}`;
+  const sign = value.startsWith('-') ? '-' : '';
+  const unsigned = value.replace(/^[+-]/, '');
+  // Um separador único é decimal. Grupos repetidos exigem três dígitos
+  // por milhar e uma marca decimal distinta.
+  let compact = unsigned;
+  if (/\s/.test(unsigned)) {
+    if (!/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[,.]\d+)?$/.test(unsigned)) return null;
+    compact = unsigned.replace(/\s/g, '');
+  } else if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(unsigned) && /,.*[.,]/.test(unsigned)) {
+    compact = unsigned.replace(/,/g, '');
+  } else if (/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(unsigned) && /\..*[.,]/.test(unsigned)) {
+    compact = unsigned.replace(/\./g, '');
   }
-
-  if (!/^\d+(?:\.\d+)?$/.test(normalized)) return null;
+  if (!/^\d+(?:[.,]\d{1,100})?$/.test(compact)) return null;
+  const normalized = compact.replace(',', '.');
+  const decimals = normalized.split('.')[1]?.length ?? 0;
   const parsed = Number(`${sign}${normalized}`);
   return Number.isFinite(parsed) ? { value: parsed, decimals } : null;
 }

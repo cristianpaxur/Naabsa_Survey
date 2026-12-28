@@ -3,13 +3,15 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-/**
- * Upload de planilha para relatório JÁ EXISTENTE em `draft` (014/T-008, RF-005).
- * Cobre o rascunho recém-criado que ficou sem planilha (extração falhou/abandono)
- * e o pós-"Enviar nova planilha". Mesmo endpoint do wizard
- * (`POST /api/reports/[id]/spreadsheet` — exige `draft`).
- */
-export function ReuploadPanel({ reportId }: { reportId: string }) {
+interface UploadProps {
+  reportId: string;
+  replace?: { dataRevision: number; wordRevision: number };
+  disabled?: boolean;
+}
+
+/** Substituir a planilha mantém a revisão atual até o arquivo novo ser aceito. */
+export function ReuploadPanel({ reportId, replace, disabled }: UploadProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -22,6 +24,10 @@ export function ReuploadPanel({ reportId }: { reportId: string }) {
     setError(null);
     const fd = new FormData();
     fd.append('file', file);
+    if (replace) {
+      fd.append('replaceDataRevision', String(replace.dataRevision));
+      fd.append('replaceWordRevision', String(replace.wordRevision));
+    }
     try {
       const res = await fetch(`/api/reports/${reportId}/spreadsheet`, {
         method: 'POST',
@@ -33,31 +39,34 @@ export function ReuploadPanel({ reportId }: { reportId: string }) {
         setBusy(false);
         return;
       }
-      // Mesma rota: o server component recarrega já em `extracted` → revisão.
+      // A nova revisão do Word remonta os campos locais e encerra o diálogo.
       router.refresh();
     } catch {
-      setError('Falha na extração. Tente novamente.');
+      setError('Não foi possível confirmar o envio. Recarregue o relatório e confira os dados.');
       setBusy(false);
     }
   }
 
-  return (
+  const panel = (
     <div
       style={{
         maxWidth: 600,
-        margin: '24px 0',
+        margin: replace ? 0 : '24px 0',
         background: '#fff',
         border: '1px solid var(--borda)',
         borderRadius: 14,
         padding: '26px 28px',
       }}
     >
-      <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>
-        Envie a planilha para extração
+      <div id="spreadsheet-heading" style={{ fontSize: 17, fontWeight: 700, marginBottom: 8 }}>
+        {replace ? 'Substituir planilha' : 'Envie a planilha para extração'}
       </div>
-      <div style={{ fontSize: 12.5, color: 'var(--rocha)', marginBottom: 18 }}>
-        O relatório está em rascunho — os dados serão extraídos da planilha enviada
-        (<b style={{ fontFamily: 'var(--font-mono)' }}>.xlsx ou .xlsm</b>, máx. 20 MB). As macros não serão executadas.
+      <div style={{ fontSize: 14, lineHeight: 1.5, color: 'var(--rocha)', marginBottom: 18 }}>
+        {replace && <p style={{ marginBottom: 10 }}>
+          Ao substituir, você descarta os ajustes manuais desta revisão. As fotos serão mantidas.
+          Se o novo arquivo for inválido, a revisão atual continuará disponível.
+        </p>}
+        Selecione um arquivo <b>.xlsx ou .xlsm</b> de até 20 MB. As macros não serão executadas.
       </div>
 
       <input
@@ -71,7 +80,7 @@ export function ReuploadPanel({ reportId }: { reportId: string }) {
         }}
       />
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <button
           onClick={() => inputRef.current?.click()}
           disabled={busy}
@@ -79,6 +88,7 @@ export function ReuploadPanel({ reportId }: { reportId: string }) {
             height: 42,
             padding: '0 18px',
             background: '#fff',
+            maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             border: '1.5px dashed #c3bdb0',
             borderRadius: 10,
             fontSize: 13.5,
@@ -104,8 +114,14 @@ export function ReuploadPanel({ reportId }: { reportId: string }) {
             cursor: file && !busy ? 'pointer' : 'not-allowed',
           }}
         >
-          {busy ? 'Extraindo…' : 'Extrair dados'}
+          {busy ? 'Extraindo…' : replace ? 'Substituir e revisar' : 'Extrair dados'}
         </button>
+        {replace && (
+          <button type="button" disabled={busy} onClick={() => dialog.current?.close()}
+            style={{ padding: '8px 10px', color: 'var(--navy)', cursor: 'pointer' }}>
+            Cancelar
+          </button>
+        )}
       </div>
 
       {error && (
@@ -125,5 +141,25 @@ export function ReuploadPanel({ reportId }: { reportId: string }) {
         </div>
       )}
     </div>
+  );
+  if (!replace) return panel;
+  return (
+    <>
+      <button type="button" disabled={disabled || busy}
+        onClick={() => {
+          setError(null);
+          setFile(null);
+          if (inputRef.current) inputRef.current.value = '';
+          dialog.current?.showModal();
+        }}
+        style={{ color: 'var(--navy)', textDecoration: 'underline', cursor: disabled ? 'default' : 'pointer', padding: 4, fontSize: 13 }}>
+        Substituir planilha
+      </button>
+      <dialog ref={dialog} aria-labelledby="spreadsheet-heading"
+        onCancel={event => { if (busy) event.preventDefault(); }}
+        style={{ border: 'none', padding: 0, borderRadius: 14, margin: 'auto', maxWidth: 'min(600px, 95vw)' }}>
+        {panel}
+      </dialog>
+    </>
   );
 }

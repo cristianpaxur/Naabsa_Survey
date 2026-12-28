@@ -7,7 +7,7 @@
  * dentro de cada seção preservando a ordem original.
  */
 import { resolveFieldValue, type FieldDef, type FieldValue, type ReportSpec } from '@naabsa/core';
-import { collectFields } from '@naabsa/core';
+import { collectFields, draftPosition } from '@naabsa/core';
 import { resolveDisplayDecimals, type NumberFormatMap } from '@naabsa/core/number-format';
 
 export interface EffectiveField {
@@ -50,7 +50,9 @@ export function groupBySectionOrdered(
   const sectionMap = new Map<string, EffectiveField[]>();
 
   for (const [name, def] of fields) {
-    const value = resolveFieldValue(name, safeOverrides, extracted);
+    const stored = resolveFieldValue(name, safeOverrides, extracted);
+    const value = name === 'berthing_side' && spec.report_type === 'draft_survey'
+      ? draftPosition(stored) ?? stored : stored;
     const rawOverride = safeOverrides[name];
     const isOverride = rawOverride !== undefined && rawOverride !== null;
 
