@@ -5,6 +5,10 @@
 **/build
 **/out
 **/coverage
+output
+tmp
+.lo-profile
+.claude
 **/*.tsbuildinfo
 .pnpm-store
 

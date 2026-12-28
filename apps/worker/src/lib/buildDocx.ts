@@ -23,15 +23,16 @@ import {
   draftCargo,
   draftPartyFigures,
   draftReadingsText,
+  vesselFigureNotInformed,
   isInnerAnchorage,
   formatDraftSurveyDate,
   formatDraftSurveyEndTimeSuffix,
   formatNumberWithDecimals,
   hasDraftSurveyIntermediate,
   type FieldValue,
-  type NumberFormatMap,
 } from '@naabsa/core';
-import { buildReportDocxFromTemplate } from './buildDocxFromTemplate';
+import { buildReportDocxFromTemplate, type DocxInput } from './buildDocxFromTemplate';
+export type { DocxInput } from './buildDocxFromTemplate';
 
 const NAVY = '002060';
 const GREY = '7F7F7F';
@@ -42,21 +43,6 @@ const UNDERSIGNED_SURVEYOR = 'Mr. Wagner de Abreu';
 
 type Data = Record<string, FieldValue>;
 type NumericField = (name: string, fallback?: number, suffix?: string, grouped?: boolean, signed?: boolean) => string;
-export interface DocxInput {
-  data: Data;
-  numberFormats?: NumberFormatMap;
-  variant: 'loading' | 'discharge';
-  logo: Buffer | null;
-  coverPhoto?: Buffer | null;
-  sheetImages: { initial?: Buffer | null; intermediate?: Buffer | null; final?: Buffer | null };
-  phasePhotos: { initial?: Buffer[]; intermediate?: Buffer[]; final?: Buffer[] };
-  acting: { intermediate?: string[][]; final?: string[][] };
-  /** Páginas medidas por bookmark (2º passe). Ausente no 1º passe (números em branco). */
-  tocPages?: Record<string, number>;
-  /** Escala física das fotografias para a tentativa de layout atual. */
-  photoScale?: number;
-}
-
 // ── helpers de formatação ────────────────────────────────────────────────────
 const v = (x: FieldValue | undefined, fb = '—'): string => (x == null || x === '' ? fb : String(x));
 function grp(n: number, dec: number): string {
@@ -140,6 +126,7 @@ export async function buildReportDocxLegacy(input: DocxInput): Promise<Buffer> {
   const { data, logo } = input;
   const numericField: NumericField = (name, fallback, suffix = '', grouped = false, signed = false) => {
     const value = data[name];
+    if (vesselFigureNotInformed(name, value)) return 'Not informed';
     if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
     const number = formatNumberWithDecimals(
       signed ? Math.abs(value) : value, input.numberFormats?.[name] ?? fallback, grouped,

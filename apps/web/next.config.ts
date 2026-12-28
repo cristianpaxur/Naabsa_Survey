@@ -48,7 +48,10 @@ const nextConfig: NextConfig = {
   // testes e fixtures, que dependem de `tests/` (fora da imagem Docker).
   typescript: { ignoreBuildErrors: false, tsconfigPath: 'tsconfig.build.json' },
   // Compila o TypeScript-fonte dos pacotes do workspace.
-  transpilePackages: ['@naabsa/core', '@naabsa/db'],
+  transpilePackages: ['@naabsa/core', '@naabsa/db', '@naabsa/report-docx'],
+  outputFileTracingIncludes: {
+    '/api/reports/**/word': ['../../templates/*.clean.docx'],
+  },
 };
 
 export default nextConfig;

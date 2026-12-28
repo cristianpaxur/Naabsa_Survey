@@ -9,5 +9,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src"]
+  "include": ["../../packages/report-docx/src/*.d.ts", "src"]
 }
