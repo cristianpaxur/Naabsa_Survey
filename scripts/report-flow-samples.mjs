@@ -38,11 +38,18 @@ export async function sample(scenario) {
     }
   } else if (slug === 'bqs') {
     fill('Capa', { C59: 'Test Company', C60: 'Test Operator' });
-    fill('Barge', {
-      D59: new Date('2026-05-25'),
-      D63: new Date('2026-05-26'),
-      D64: '12345678',
-    });
+    if (scenario === 'bqs') {
+      // O Excel grava texto no cache da fórmula mesmo na coluna de datas.
+      // Reponha o cache no lugar do Invalid Date lido pelo ExcelJS.
+      const formula = wb.getWorksheet('Barge').getCell('D59').formula;
+      fill('Barge', { D59: { formula, result: 'N/A' }, D63: 'N/I', D64: null });
+    } else {
+      fill('Barge', {
+        D59: new Date('2026-05-25'),
+        D63: new Date('2026-05-26'),
+        D64: '12345678',
+      });
+    }
   } else {
     fill('Summary', { B39: '2nd Engineer' });
     fill('Sludge', { K29: null, K30: null, K31: null });

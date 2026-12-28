@@ -1,3 +1,4 @@
+import PizZip from 'pizzip';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '../../app/api/wopi/files/[id]/contents/route';
 import type { NextRequest } from 'next/server';
@@ -71,11 +72,11 @@ vi.mock('@/lib/wopi/host', () => ({
     },
   }),
 }));
-function request(): NextRequest {
+function request(body: BodyInit = 'LAST MANUAL EDIT', exit = false): NextRequest {
   return new Request('https://app.test/wopi', {
     method: 'POST',
-    headers: { 'x-wopi-lock': 'lock' },
-    body: 'LAST MANUAL EDIT',
+    headers: { 'x-wopi-lock': 'lock', 'x-cool-wopi-isexitsave': String(exit) },
+    body,
   }) as NextRequest;
 }
 beforeEach(() => {
@@ -125,6 +126,41 @@ describe('WOPI PutFile publica somente após CAS confirmado', () => {
     expect(state.report.working_docx_revision).toBe(5);
     expect(state.objects.size).toBe(1);
   });
+  it.each([
+    ['apenas estatísticas no fechamento', true, '', 5],
+    ['save explícito precisa de recibo', false, '', 6],
+    ['texto alterado', true, 'word/document.xml', 6],
+    ['foto alterada', true, 'word/media/img.png', 6],
+    ['rodapé alterado', true, 'word/footer1.xml', 6],
+    ['anotação removida', true, 'word/comments.xml', 6],
+    ['autor alterado', true, 'docProps/core.xml', 6],
+  ] as const)('%s', async (_name, exit, changedPart, revision) => {
+    const original = new PizZip()
+      .file('word/document.xml', 'texto')
+      .file('word/media/img.png', 'foto')
+      .file('word/footer1.xml', 'rodapé')
+      .file('word/comments.xml', 'anotação')
+      .file('docProps/core.xml', '<dcterms:modified>2026-12-28T12:45:00Z</dcterms:modified>')
+      .file('docProps/app.xml', '<Pages>3</Pages>');
+    const path = state.report.working_docx_path as string;
+    state.report.working_docx_saved_at = '2026-12-28T12:45:00Z';
+    state.objects.set(path, original.generate({ type: 'nodebuffer' }));
+    original.file('docProps/core.xml', '<dcterms:modified>2026-12-28T12:45:07Z</dcterms:modified>');
+    original.file('docProps/app.xml', '<Pages>6</Pages>');
+    if (changedPart === 'word/comments.xml') original.remove(changedPart);
+    else if (changedPart) original.file(changedPart, 'alterado');
+    const body = new Uint8Array(original.generate({ type: 'nodebuffer', compression: 'DEFLATE' }));
+    const response = await POST(request(body, exit), { params: Promise.resolve({ id: 'r1' }) });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('X-WOPI-ItemVersion')).toBe(String(revision));
+    expect(state.report.working_docx_revision).toBe(revision);
+    expect(state.objects.size).toBe(revision === 5 ? 1 : 2);
+    if (revision === 5) {
+      expect(state.report.working_docx_path).toBe(path);
+      expect(await response.json()).toEqual({ LastModifiedTime: '2026-12-28T12:45:00Z' });
+    }
+  });
+
   it('novo save publica versão e conserva bytes da anterior', async () => {
     const response = await POST(request(), {
       params: Promise.resolve({ id: 'r1' }),

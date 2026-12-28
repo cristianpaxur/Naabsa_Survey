@@ -2,6 +2,7 @@
 // Execute após pnpm build. Use a planilha do repositório ou uma cópia local como argumento.
 // O editor e, por padrão, a fila ficam indisponíveis para verificar a recuperação.
 // REPORT_TEST_PG_BIN inicia PostgreSQL descartável, fila, worker e geração real.
+// REPORT_TEST_COLLABORA=yes habilita a edição real (implementation/025-homologacao-word).
 import { chromium } from '@playwright/test';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -13,11 +14,25 @@ import { strict as assert } from 'node:assert';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { startTestQueue } from './report-flow-postgres.mjs';
+import {
+  verifyEditor,
+  localGateway,
+  seedPhotos,
+  servePhotos,
+  verifyEditedPdf,
+} from './report-flow-collabora.mjs';
 const requireWeb = createRequire(resolve('apps/web/package.json'));
 const PizZip = requireWeb('pizzip');
 const scenario = process.env.REPORT_FLOW_CASE || 'msc';
 assert.ok(Object.hasOwn(cases, scenario), 'Cenário de teste desconhecido');
 const pgBin = process.env.REPORT_TEST_PG_BIN;
+const code = process.env.REPORT_TEST_COLLABORA === 'yes';
+if (code) {
+  assert.ok(
+    pgBin && scenario !== 'bqs-v3',
+    'CODE requer uma fila descartável e um dos três modelos atuais.',
+  );
+}
 if (scenario !== 'msc') {
   assert.ok(
     pgBin && !process.argv[2],
@@ -25,7 +40,7 @@ if (scenario !== 'msc') {
   );
 }
 const { slug, spec: version } = cases[scenario];
-const dest = resolve('tmp/report-flow', scenario);
+const dest = resolve('tmp/report-flow', code ? scenario + '-wopi' : scenario);
 await mkdir(dest, { recursive: true });
 const input = process.argv[2] || (await sample(scenario));
 const id = '00000000-0000-4000-8000-000000000001';
@@ -72,6 +87,7 @@ const row = {
 };
 const store = new Map(),
   events = [];
+const photos = code ? await seedPhotos(row, store, slug) : [];
 const mock = createServer(async (req, res) => {
   const { pathname, searchParams: q } = new URL(req.url, 'http://127.0.0.1');
   const json = (body, code = 200) => {
@@ -108,11 +124,17 @@ const mock = createServer(async (req, res) => {
   if (pathname === '/rest/v1/report_types')
     return list({ slug, id: 'type', name: slug });
   if (pathname === '/rest/v1/report_specs') return list({ spec });
-  if (pathname === '/rest/v1/report_photos') return json([]);
+  if (pathname === '/rest/v1/report_photos')
+    return code
+      ? servePhotos({ req, res, photos, q, row, data, json })
+      : json([]);
   if (pathname === '/rest/v1/worker_heartbeats') return json({});
   if (pathname === '/rest/v1/audit_log') {
     if (req.method === 'POST') {
-      events.unshift(JSON.parse(data));
+      events.unshift({
+        created_at: new Date().toISOString(),
+        ...JSON.parse(data),
+      });
       return json({});
     }
     return json(
@@ -131,7 +153,10 @@ const mock = createServer(async (req, res) => {
     return json(
       Array.from(store.keys())
         .filter((key) => key.startsWith(prefix + '/') && key.includes(search))
-        .map((key) => ({ name: key.slice(prefix.length + 1) })),
+        .map((key) => ({
+          name: key.slice(prefix.length + 1),
+          metadata: { size: store.get(key).length },
+        })),
     );
   }
   if (pathname.startsWith('/storage/v1/object/sign/reports/')) {
@@ -174,7 +199,8 @@ probe.listen(0, '127.0.0.1');
 await once(probe, 'listening');
 const appPort = String(probe.address().port);
 await new Promise((resolve) => probe.close(resolve));
-const app = 'http://127.0.0.1:' + appPort;
+const gateway = code ? await localGateway(appPort) : null;
+const app = gateway?.origin ?? 'http://127.0.0.1:' + appPort;
 const standalone = process.env.USE_STANDALONE === 'yes';
 const appRoot = resolve('apps/web');
 const cwd = standalone
@@ -206,8 +232,8 @@ const env = {
   WORKER_SMOKE: '0',
   APP_BASE_URL: app,
   LO_PROFILE_DIR: resolve(dest, 'lo'),
-  COLLABORA_URL: 'http://127.0.0.1:1',
-  COLLABORA_CONVERSION_URL: '',
+  COLLABORA_URL: code ? 'http://127.0.0.1:13125' : 'http://127.0.0.1:1',
+  COLLABORA_CONVERSION_URL: code ? 'http://127.0.0.1:19980' : '',
   WOPI_PUBLIC_URL: app,
   WOPI_TOKEN_SECRET: 'only-for-local-test-never-a-real-server',
 };
@@ -257,7 +283,13 @@ try {
     await new Promise((r) => setTimeout(r, 250));
   }
   // O headless shell não inclui o visualizador de PDF do Chromium.
-  browser = await chromium.launch({ headless: true, channel: 'chromium' });
+  browser = await chromium.launch({
+    headless: true,
+    channel: 'chromium',
+    args: code
+      ? ['--host-resolver-rules=MAP host.docker.internal 127.0.0.1']
+      : [],
+  });
   const ctx = await browser.newContext({
     viewport: { width: 1490, height: 950 },
     acceptDownloads: true,
@@ -355,6 +387,24 @@ try {
   const preserveSource = Boolean(
     queue && (process.argv[2] || scenario !== 'msc'),
   );
+  if (scenario === 'bqs') {
+    for (const [name, value] of [
+      ['barge_flowmeter_calibration', 'N/A'],
+      ['barge_thermometer_calibration', 'N/I'],
+    ]) {
+      assert.equal(row.extracted_data[name], value);
+      const control = field(name);
+      await control.evaluate((input) => {
+        input.focus();
+        input.blur();
+      });
+      assert.ok(
+        (await page.locator('#field-' + name).textContent()).includes(
+          'Planilha · ' + value,
+        ),
+      );
+    }
+  }
   const priorSource = row.spreadsheet_path;
   if (!preserveSource) {
     await page.locator('.review-pending__links button').first().click();
@@ -402,6 +452,10 @@ try {
       if (scenario === 'anchorage') {
         assert.match(text, /Inner Anchorage/i);
         assert.doesNotMatch(text, /(from shore|from boat)/i);
+      } else if (scenario === 'bqs') {
+        assert.match(text, /Calibration date.*: N\/A/);
+        assert.match(text, /Number – Not reported \/ Calibration – N\/I/);
+        assert.match(text, /Flowmeter readings.*: 0\.00/);
       } else if (scenario === 'bqs-v3') {
         assert.match(text, /Barge inspector opening figures \(mt\):\s*0\.000/i);
         assert.match(text, /Barge inspector closing figures \(mt\):\s*0\.000/i);
@@ -468,34 +522,51 @@ try {
   await btn('Avançar para edição →').click();
   await page.waitForURL('**/edit');
   assert.equal(row.status, 'editing');
-  await page
-    .locator('.ed-recovery')
-    .waitFor({ timeout: queue ? 160000 : 14000 });
-  await page.screenshot({ path: dest + '/blocked.png' });
+  if (code) {
+    await verifyEditor({ slug, row, store, page, dest, btn, events });
+  } else {
+    await page
+      .locator('.ed-recovery')
+      .waitFor({ timeout: queue ? 160000 : 14000 });
+    await page.screenshot({ path: dest + '/blocked.png' });
+  }
   if (queue) {
     assert.ok(row.working_docx_path, 'A montagem do Word falhou.');
     const working = store.get(row.working_docx_path);
-    const savedDoc = await download(
-      btn('Baixar último Word salvo'),
-      'worker-saved',
-      'saved',
-    );
-    assert.ok(working.equals(savedDoc));
-    const savedText = new PizZip(savedDoc)
-      .file('word/document.xml')
-      .asText()
-      .replace(/<[^>]*>/g, '');
-    verifyData(savedText);
-    assert.doesNotMatch(savedText, /RASCUNHO/);
-    await btn('Conferir Word salvo e gerar PDF').click();
+    if (!code) {
+      const savedDoc = await download(
+        btn('Baixar último Word salvo'),
+        'worker-saved',
+        'saved',
+      );
+      assert.ok(working.equals(savedDoc));
+      const savedText = new PizZip(savedDoc)
+        .file('word/document.xml')
+        .asText()
+        .replace(/<[^>]*>/g, '');
+      verifyData(savedText);
+      assert.doesNotMatch(savedText, /RASCUNHO/);
+      await btn('Conferir Word salvo e gerar PDF').click();
+    }
     await page
       .getByText(/PDF disponível para conferência/)
       .waitFor({ timeout: 73000 });
     assert.equal(row.status, 'editing');
+    // O CODE ainda pode publicar um PutFile ao fechar o iframe. Simule o
+    // tempo de conferência do operador, até que a sessão solte o lock.
+    if (code) {
+      for (let i = 0; row.wopi_lock && i < 120; i++)
+        await new Promise((done) => setTimeout(done, 250));
+      assert.ok(!row.wopi_lock, 'A sessão do Collabora não foi encerrada.');
+    }
     const previewPath = [...store.keys()].find((k) =>
       k.startsWith(id + '/previews/r' + row.working_docx_revision + '-'),
     );
-    assert.ok(previewPath);
+    assert.ok(
+      previewPath,
+      'Prévia não corresponde ao Word atual, revisão ' +
+        row.working_docx_revision,
+    );
     const previewPdf = store.get(previewPath);
     assert.equal(previewPdf.subarray(0, 5).toString(), '%PDF-');
     const [operatorPreview] = await Promise.all([
@@ -521,6 +592,14 @@ try {
     }
     await page.screenshot({ path: dest + '/worker-preview.png' });
     assert.ok(visible, 'O visualizador de PDF permaneceu em branco.');
+    if (code)
+      assert.ok(
+        previewPath.startsWith(
+          id + '/previews/r' + row.working_docx_revision + '-',
+        ),
+        'O encerramento do Collabora invalidou a prévia da revisão confirmada.',
+      );
+    const toApprove = code ? store.get(row.working_docx_path) : working;
     await btn('Aprovar e gerar PDF').click();
     await btn('Baixar PDF').waitFor({ timeout: 60000 });
     assert.equal(row.status, 'generated');
@@ -530,13 +609,14 @@ try {
       'worker-approved',
       'approved',
     );
-    assert.ok(working.equals(approved));
+    assert.ok(toApprove.equals(approved));
     const [final] = await Promise.all([
       page.waitForEvent('download'),
       btn('Baixar PDF').click(),
     ]);
     await final.saveAs(dest + '/worker-final.pdf');
     assert.ok(previewPdf.equals(await readFile(dest + '/worker-final.pdf')));
+    if (code) await verifyEditedPdf(dest + '/worker-final.pdf', approved, slug);
     assert.ok(previewPdf.equals(store.get(row.pdf_paths.at(-1))));
     assert.ok(events.some((e) => e.action === 'working_docx_built'));
     assert.ok(events.some((e) => e.action === 'document_snapshot'));
@@ -691,6 +771,7 @@ try {
   await browser?.close();
   proc.kill();
   worker?.kill();
+  gateway?.close();
   mock.closeAllConnections();
   mock.close();
   await queue?.stop();

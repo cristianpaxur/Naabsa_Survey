@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { type NextRequest, NextResponse } from 'next/server';
 import { authWopi, canPutFile, currentLock, BUCKET } from '@/lib/wopi/host';
+import { sameExitContent } from '@/lib/wopi/exit-save';
 import { preserveBqsFonts } from '@naabsa/core/docx-fonts';
 
 /**
@@ -82,10 +83,17 @@ export async function POST(
   if (previous.error || !previous.data)
     return new NextResponse(null, { status: 503 });
   try {
-    body = preserveBqsFonts(
-      body,
-      Buffer.from(await previous.data.arrayBuffer()),
-    );
+    const original = Buffer.from(await previous.data.arrayBuffer());
+    body = preserveBqsFonts(body, original);
+    // O fechamento pode chegar depois da prévia. Uma segunda revisão só de
+    // estatísticas invalidaria o recibo do Word que o operador conferiu.
+    const exitSave = req.headers.get('x-cool-wopi-isexitsave') ?? req.headers.get('x-lool-wopi-isexitsave');
+    if (exitSave === 'true' && report.working_docx_saved_at && sameExitContent(original, body)) {
+      return NextResponse.json(
+        { LastModifiedTime: report.working_docx_saved_at },
+        { status: 200, headers: { 'X-WOPI-ItemVersion': String(report.working_docx_revision) } },
+      );
+    }
   } catch {
     console.error(
       '[wopi] Unable to preserve the document fonts. Revision not published.',
