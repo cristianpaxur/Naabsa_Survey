@@ -40,7 +40,7 @@ it('associa cada entrada à pendência pelo nome e identifica o valor que pode s
 it.each(['N/A', 'N/I'])('exibe a calibração %s preservando a entrada de data', (value) => {
   const html = renderToStaticMarkup(createElement(FieldRow, {
     reportId: 'r1', name: 'barge_flowmeter_calibration', value, isOverride: false,
-    def: { type: 'date', label: 'Calibração', cell: 'D59', section: 'Barcaça' },
+    def: { type: 'date', format: 'DD/MM/YYYY', label: 'Calibração', cell: 'D59', section: 'Barcaça' },
     fieldIssues: [], onIssuesUpdated: vi.fn(), onSavingChanged: vi.fn(),
   }));
   expect(html).toContain('Planilha · ' + value);
