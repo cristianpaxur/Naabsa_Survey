@@ -1,5 +1,7 @@
 'use client';
 
+import { WordDownload } from '@/components/reports/WordDownload';
+
 import './photos.css';
 
 import {
@@ -625,6 +627,9 @@ export function PhotosClient({
                 ? 'Preparando fotos para edição…'
                 : 'Avançar para edição →'}
             </button>
+            <div style={{ marginTop: 12 }}>
+              <WordDownload reportId={reportId} draft label="Baixar rascunho Word sem fotos" />
+            </div>
           </div>
         </div>
         <DragOverlay dropAnimation={null} style={{ pointerEvents: 'none' }}>

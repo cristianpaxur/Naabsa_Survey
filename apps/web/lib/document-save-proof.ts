@@ -3,6 +3,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 /** Recibos têm domínio próprio: não são access_tokens WOPI. */
 export interface SaveProof {
   kind: 'request' | 'saved';
+  generation?: string;
+  savedCopy?: 'awaiting-preview' | 'preview-ready';
   reportId: string;
   userId: string;
   revision: number;

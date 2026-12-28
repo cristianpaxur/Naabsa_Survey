@@ -4,11 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   approve as approveAction,
   getPdfStatus,
-  getDownloadUrl,
   generatePreview,
-  getPreviewUrl,
   retryGeneratePdf,
 } from '@/lib/actions/editor';
+import { FinalPdfDownload } from '@/components/reports/FinalPdfDownload';
+import { WordDownload } from '@/components/reports/WordDownload';
 import { regenerate } from '@/lib/actions/regenerate';
 import type { ReportStatus } from '@/lib/state-machine';
 
@@ -20,17 +20,42 @@ import type { ReportStatus } from '@/lib/state-machine';
  */
 type PreviewState = 'generating' | 'ready' | 'error';
 
+async function fetchReportPdf(reportId: string, receipt?: string): Promise<
+  { pdf: Blob; receipt?: string } | { pending: true } | { error: string }
+> {
+  try {
+    const response = await fetch(`/api/reports/${reportId}/pdf`, {
+      cache: 'no-store',
+      headers: receipt ? { 'X-Save-Receipt': receipt } : {},
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (response.status === 202) return { pending: true };
+    if (!response.ok || !response.headers.get('Content-Type')?.includes('application/pdf')) {
+      const detail = await response.json().catch(() => null) as { error?: string } | null;
+      return { error: detail?.error ?? 'Não foi possível abrir o PDF. Confira sua sessão.' };
+    }
+    const pdf = await response.blob();
+    const proof = response.headers.get('X-Save-Receipt') ?? undefined;
+    if (!pdf.size || (receipt && !proof)) return { error: 'Prévia incompleta. Atualize para tentar novamente.' };
+    return { pdf, receipt: proof };
+  } catch {
+    return { error: 'Falha de conexão ao receber o PDF. Tente novamente.' };
+  }
+}
+
 export function PreviewPanel({
   reportId,
   initialStatus,
   autoApprove = false,
   saveReceipt,
+  savedCopy = false,
   onBackToEdit,
 }: {
   reportId: string;
   initialStatus: ReportStatus;
   autoApprove?: boolean;
   saveReceipt?: string;
+  savedCopy?: boolean;
   onBackToEdit: () => void;
 }) {
   const [status, setStatus] = useState<ReportStatus>(initialStatus);
@@ -38,19 +63,28 @@ export function PreviewPanel({
   const [error, setError] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewState, setPreviewState] = useState<PreviewState>('generating');
+  const [readyReceipt, setReadyReceipt] = useState<string>();
+  const previewAttempt = useRef(0);
   const [pdfFailed, setPdfFailed] = useState(false);
   const [pdfRetryNonce, setPdfRetryNonce] = useState(0);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewPollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoApprovedRef = useRef(false);
 
+  useEffect(() => {
+    if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
+
   // ── Pré-visualização: gera o PDF real e faz polling até ficar pronto ──
   const runPreview = useCallback(async () => {
     if (previewPollRef.current) clearTimeout(previewPollRef.current);
+    const attempt = ++previewAttempt.current;
+    setReadyReceipt(undefined);
     setPreviewState('generating');
     setPreviewUrl(null);
     setError(null);
-    const res = await generatePreview(reportId).catch(() => ({ error: 'Falha de conexão ao iniciar a pré-visualização. Tente novamente.' }));
+    const res = await generatePreview(reportId, saveReceipt).catch(() => ({ error: 'Falha de conexão ao iniciar a pré-visualização. Tente novamente.' }));
+    if (attempt !== previewAttempt.current) return;
     if ('error' in res) {
       setPreviewState('error');
       setError(res.error);
@@ -58,9 +92,11 @@ export function PreviewPanel({
     }
     let attempts = 0;
     const poll = async () => {
-      const r = await getPreviewUrl(reportId).catch(() => ({ error: 'Falha de conexão ao consultar a pré-visualização.' }));
-      if ('url' in r) {
-        setPreviewUrl(r.url);
+      const r = await fetchReportPdf(reportId, saveReceipt);
+      if (attempt !== previewAttempt.current) return;
+      if ('pdf' in r) {
+        setReadyReceipt(r.receipt);
+        setPreviewUrl(URL.createObjectURL(r.pdf));
         setPreviewState('ready');
         return;
       }
@@ -77,28 +113,33 @@ export function PreviewPanel({
       previewPollRef.current = setTimeout(() => void poll(), 1500);
     };
     void poll();
-  }, [reportId]);
+  }, [reportId, saveReceipt]);
 
   useEffect(() => {
     // Só geramos preview ao estar EDITANDO um rascunho. Em approved/generated o
     // PDF final já existe (ou está sendo gerado pela aprovação) → mostramos ele.
-    if (autoApprove || initialStatus !== 'editing') return;
+    if (autoApprove || status !== 'editing') return;
     void runPreview();
     return () => {
+      previewAttempt.current++;
       if (previewPollRef.current) clearTimeout(previewPollRef.current);
     };
-  }, [runPreview, autoApprove, initialStatus]);
+  }, [runPreview, autoApprove, status]);
 
   // Quando o PDF final fica pronto (generated), exibe-o no preview.
   useEffect(() => {
     if (status !== 'generated') return;
     let cancelled = false;
     void (async () => {
-      const res = await getDownloadUrl(reportId).catch(() => ({ error: 'Falha de conexão ao consultar o PDF.' }));
+      const res = await fetchReportPdf(reportId);
       if (cancelled) return;
-      if ('url' in res) {
-        setPreviewUrl(res.url);
+      if ('pdf' in res) {
+        setPreviewUrl(URL.createObjectURL(res.pdf));
         setPreviewState('ready');
+      } else {
+        setPreviewUrl(null);
+        setPreviewState('error');
+        setError('error' in res ? res.error : 'PDF ainda não disponível.');
       }
     })();
     return () => {
@@ -167,7 +208,7 @@ export function PreviewPanel({
   const onApprove = useCallback(async () => {
     setBusy(true);
     setError(null);
-    const res = await approveAction(reportId, saveReceipt).catch(async () => {
+    const res = await approveAction(reportId, readyReceipt ?? saveReceipt).catch(async () => {
       const current = await getPdfStatus(reportId).catch(() => null);
       if (current && 'status' in current && (current.status === 'approved' || current.status === 'generated')) {
         setStatus(current.status);
@@ -182,32 +223,20 @@ export function PreviewPanel({
       return;
     }
     setStatus('approved');
-  }, [reportId, saveReceipt]);
+  }, [reportId, saveReceipt, readyReceipt]);
 
   useEffect(() => {
-    if (autoApprove && !autoApprovedRef.current && status === 'editing') {
+    if (autoApprove && !savedCopy && !autoApprovedRef.current && status === 'editing') {
       autoApprovedRef.current = true;
       void onApprove();
     }
-  }, [autoApprove, status, onApprove]);
-
-  async function onDownload() {
-    setBusy(true);
-    setError(null);
-    const res = await getDownloadUrl(reportId).catch(() => ({ error: 'Falha de conexão ao consultar o PDF.' }));
-    setBusy(false);
-    if ('error' in res) {
-      setError(res.error);
-      return;
-    }
-    window.open(res.url, '_blank', 'noopener');
-  }
+  }, [autoApprove, savedCopy, status, onApprove]);
 
   // Regenerar (010/T-004): reabre em edição; recarrega para o editor voltar ao modo edit.
   async function onRegenerate() {
     setBusy(true);
     setError(null);
-    const res = await regenerate(reportId);
+    const res = await regenerate(reportId).catch(() => ({ error: 'Falha de conexão. Recarregue o relatório.' }));
     if ('error' in res) {
       setBusy(false);
       setError(res.error);
@@ -225,9 +254,11 @@ export function PreviewPanel({
       </span>
     ) : status === 'generated' ? (
       <span className="ed-preview__badge ed-preview__badge--ready">✓ PDF pronto</span>
+    ) : previewState === 'error' ? (
+      <span className="ed-preview__badge ed-preview__badge--generating">Pré-visualização indisponível</span>
     ) : previewState === 'ready' ? (
       <span className="ed-preview__badge ed-preview__badge--ready">
-        ✓ Pré-visualização fiel (PDF real)
+        ✓ PDF disponível para conferência
       </span>
     ) : (
       <span className="ed-preview__badge ed-preview__badge--generating">
@@ -238,9 +269,16 @@ export function PreviewPanel({
   return (
     <div className="ed-preview">
       <div className="ed-preview__bar">
-        <h2>Preview</h2>
+        <h2>{savedCopy && status === 'editing' ? 'Prévia do Word salvo' : 'Preview'}</h2>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           {badge}
+          {previewState === 'ready' && previewUrl && status === 'editing' && (
+            <a className="ed-btn" style={{ color: '#fff', background: 'transparent', borderColor: '#fff' }}
+              href={previewUrl} download="previa-para-conferencia.pdf">
+              Baixar prévia
+            </a>
+          )}
+          <WordDownload reportId={reportId} contrast receipt={status === 'editing' ? saveReceipt : undefined} />
           <button
             className="ed-btn"
             style={{ borderColor: '#fff', color: '#fff', background: 'transparent' }}
@@ -257,13 +295,13 @@ export function PreviewPanel({
                 onClick={onBackToEdit}
                 disabled={busy}
               >
-                Voltar a editar
+                {savedCopy ? 'Voltar' : 'Voltar a editar'}
               </button>
               <button
                 className="ed-btn ed-btn--primary"
                 style={{ background: '#fff', color: 'var(--navy)', borderColor: '#fff' }}
                 onClick={() => void onApprove()}
-                disabled={busy}
+                disabled={busy || (savedCopy && (!readyReceipt || previewState !== 'ready'))}
               >
                 {busy ? 'Aprovando…' : 'Aprovar e gerar PDF'}
               </button>
@@ -280,16 +318,7 @@ export function PreviewPanel({
               Gerar novamente
             </button>
           )}
-          {(status === 'approved' || status === 'generated') && (
-            <button
-              className="ed-btn ed-btn--primary"
-              style={{ background: '#fff', color: 'var(--navy)', borderColor: '#fff' }}
-              onClick={() => void onDownload()}
-              disabled={busy || status !== 'generated'}
-            >
-              {status === 'generated' ? 'Baixar PDF' : 'Aguardando PDF…'}
-            </button>
-          )}
+          {status === 'generated' && <FinalPdfDownload reportId={reportId} disabled={busy} contrast />}
         </div>
       </div>
 
@@ -312,12 +341,17 @@ export function PreviewPanel({
               onClick={onBackToEdit}
               style={{ marginLeft: 8, textDecoration: 'underline', background: 'none', border: 'none', color: '#9b2a2c', cursor: 'pointer' }}
             >
-              Voltar ao editor e salvar
+              {savedCopy ? 'Voltar ao Word salvo' : 'Voltar ao editor e salvar'}
             </button>
           ) : null}
         </div>
       )}
 
+      {savedCopy && status === 'editing' && !error && (
+        <p className="ed-preview__saved" role="status">
+          Confira a versão salva antes de aprovar. Se o PDF não aparecer, use “Baixar prévia”. Esta cópia exclui edições ainda abertas no editor.
+        </p>
+      )}
       {previewState === 'ready' && previewUrl ? (
         <iframe className="ed-preview__frame" title="Preview do relatório" src={previewUrl} />
       ) : previewState === 'error' ? (

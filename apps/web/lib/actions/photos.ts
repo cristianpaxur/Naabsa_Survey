@@ -1,10 +1,11 @@
 'use server';
 
 import {
+  isValidPhotoCrop,
+  type PhotoCrop,
   resolveReportData,
-  validateClientModelFields,
-  hasBqsClientModel,
-  validateDraftSurveyIntermediate,
+  reviewIssues,
+  type Issue,
   type FieldValue,
   type PhotoSlot,
   type ReportSpec,
@@ -12,6 +13,8 @@ import {
 import { createClient } from '@/lib/supabase/server';
 import type { ServerClient } from '@/lib/supabase/server';
 import { audit } from '@/lib/audit';
+import { readSaveProof } from '@/lib/document-save-proof';
+import { currentLock } from '@/lib/wopi/lock';
 import { loadReportSourceData } from '@/lib/report-source';
 import { transition } from '@/lib/state-machine';
 import {
@@ -24,12 +27,7 @@ import { enqueueBuildWorkingDocx } from '@/lib/queue';
 import { createHash } from 'node:crypto';
 import { serializePhotoAssignments, type PhotoAssignment } from '@naabsa/core';
 
-export interface Crop {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+export type Crop = PhotoCrop;
 
 export type ActionResult = { ok: true } | { error: string };
 
@@ -40,10 +38,13 @@ interface ReportRow {
   working_docx_path?: string | null;
   working_docx_revision?: number;
   working_docx_generation?: string;
+  wopi_lock: string | null;
+  wopi_lock_expires_at: string | null;
   photo_assignment_revision?: number;
   data_revision?: number;
   variant?: string | null;
   spreadsheet_path?: string | null;
+  extraction_issues?: Issue[] | null;
   extracted_data?: Record<string, FieldValue> | null;
   operator_overrides?: Record<string, FieldValue> | null;
 }
@@ -63,12 +64,12 @@ async function loadReport(
   withReviewData = false,
 ): Promise<ReportRow | null> {
   const reviewColumns = withReviewData
-    ? ',data_revision,variant,spreadsheet_path,extracted_data,operator_overrides'
+    ? ',data_revision,variant,spreadsheet_path,extracted_data,operator_overrides,extraction_issues'
     : '';
   const { data } = await supabase
     .from('reports')
     .select(
-      `id,status,spec_id,working_docx_path,working_docx_revision,working_docx_generation,photo_assignment_revision${reviewColumns}`,
+      `id,status,spec_id,working_docx_path,working_docx_revision,working_docx_generation,photo_assignment_revision,wopi_lock,wopi_lock_expires_at${reviewColumns}`,
     )
     .eq('id', reportId)
     .is('deleted_at', null)
@@ -262,16 +263,7 @@ export async function saveCrop(
     return { error: 'O recorte só é permitido durante a revisão.' };
   }
 
-  const valid = [crop.x, crop.y, crop.width, crop.height].every(
-    (n) => typeof n === 'number' && n >= 0 && n <= 1,
-  );
-  if (
-    !valid ||
-    crop.width <= 0 ||
-    crop.height <= 0 ||
-    crop.x + crop.width > 1.000001 ||
-    crop.y + crop.height > 1.000001
-  )
+  if (!isValidPhotoCrop(crop))
     return { error: 'Coordenadas de recorte inválidas.' };
 
   const { data: photoRow } = await supabase
@@ -335,25 +327,16 @@ export async function advance(
 
   const spec = await loadSpec(supabase, report.spec_id);
   if (!spec) return { error: 'Spec não encontrado.' };
-  if (
-    spec.report_type === 'draft_survey' ||
-    spec.report_type === 'msc' ||
-    hasBqsClientModel(spec)
-  ) {
-    const variant = report.variant ?? null;
-    const extracted = await loadReportSourceData(
-      reportId, report.spreadsheet_path, spec, variant, report.extracted_data,
-    );
-    const data = resolveReportData(
-      spec, variant, extracted, report.operator_overrides ?? {},
-    );
-    // O Word só segue para o editor com os dados que o modelo do cliente imprime.
-    const [issue] = [
-      ...validateDraftSurveyIntermediate(data, spec, variant),
-      ...validateClientModelFields(data, spec, variant),
-    ].filter((candidate) => candidate.level === 'error');
-    if (issue) return { error: `Volte à revisão dos dados. ${issue.message}` };
-  }
+  // A entrada direta em Fotos também precisa conferir a revisão completa.
+  const variant = report.variant ?? null;
+  const extracted = await loadReportSourceData(
+    reportId, report.spreadsheet_path, spec, variant, report.extracted_data,
+  );
+  const overrides = report.operator_overrides ?? {};
+  const data = resolveReportData(spec, variant, extracted, overrides);
+  const issue = reviewIssues(data, spec, variant, report.extraction_issues, overrides)
+    .find((candidate) => candidate.level === 'error');
+  if (issue) return { error: `Volte à revisão dos dados. ${issue.message}` };
   const slots = spec.photo_slots ?? [];
 
   // Só permite montar o Word quando as fotos que entrarão nele já estiverem
@@ -383,6 +366,27 @@ export async function advance(
     };
   }
 
+  if (spec.report_type === 'draft_survey' && report.working_docx_path) {
+    // O Draft Survey não substitui as fotos dentro do texto editado. Compare a
+    // montagem original ou, nos relatórios antigos, o retorno à etapa de fotos.
+    const { data: events, error } = await supabase.from('audit_log')
+      .select('action,payload').eq('report_id', reportId)
+      .in('action', ['working_docx_built', 'transition'])
+      .eq('payload->>generation', report.working_docx_generation!)
+      .order('created_at', { ascending: false }).limit(20);
+    if (error) return { error: 'Não foi possível conferir a versão das fotos. Tente novamente.' };
+    type Version = { action: string; payload: {
+      generation?: string; photoRevision?: number; dataRevision?: number; to?: string;
+    } | null };
+    const history = ((events ?? []) as Version[]).filter(event =>
+      event.payload?.generation === report.working_docx_generation &&
+      event.payload?.photoRevision != null);
+    const built = (history.find(event => event.action === 'working_docx_built') ??
+      history.find(event => event.payload?.to === 'in_review'))?.payload;
+    if (built && (built.photoRevision !== report.photo_assignment_revision ||
+        (built.dataRevision != null && built.dataRevision !== report.data_revision)))
+      return { error: 'As fotos ou os dados mudaram. Crie uma nova versão do Word para incluir as alterações.' };
+  }
   if (['msc', 'bqs'].includes(spec.report_type) && report.working_docx_path) {
     const assignmentKey = createHash('sha256')
       .update(serializePhotoAssignments((rows ?? []) as PhotoAssignment[]))
@@ -490,7 +494,8 @@ export async function advance(
   try {
     await transition(supabase, reportId, 'in_review', 'editing', user.id, {
       expectedPhotoRevision: report.photo_assignment_revision,
-      ...(spec.report_type === 'draft_survey' && { expectedDataRevision: report.data_revision }),
+      expectedDataRevision: report.data_revision,
+      expectedWordRevision: report.working_docx_revision,
     });
   } catch (err) {
     return {
@@ -501,22 +506,33 @@ export async function advance(
 }
 
 /** Volta da edição para as fotos sem remover fotos ou documento de trabalho. */
-export async function returnToPhotos(reportId: string): Promise<ActionResult> {
+export async function returnToPhotos(reportId: string, receipt?: string): Promise<ActionResult> {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { error: 'Sessão expirada.' };
 
-  const report = await loadReport(supabase, reportId);
+  const report = await loadReport(supabase, reportId, true);
   if (!report) return { error: 'Relatório não encontrado.' };
   if (report.status !== 'editing') {
     return { error: 'O relatório não está em edição.' };
   }
 
+  const saved = readSaveProof(receipt, 'saved', reportId, user.id);
+  if (receipt && (!saved || saved.savedCopy || saved.path !== report.working_docx_path ||
+      saved.revision !== report.working_docx_revision))
+    return { error: 'O Word mudou. Salve novamente antes de sair do editor.' };
+  if (currentLock(report) && !saved)
+    return { error: 'Há uma sessão de edição ativa. Salve e feche o editor antes de voltar à revisão.' };
+
   try {
     await transition(supabase, reportId, 'editing', 'in_review', user.id, {
-      clearWopiLock: true,
+      releaseWopiLock: { wopi_lock: report.wopi_lock, wopi_lock_expires_at: report.wopi_lock_expires_at },
+      generation: report.working_docx_generation,
+      expectedDataRevision: report.data_revision,
+      expectedPhotoRevision: report.photo_assignment_revision,
+      expectedWordRevision: report.working_docx_revision,
     });
   } catch (err) {
     return {

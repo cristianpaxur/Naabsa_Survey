@@ -45,6 +45,7 @@ export default async function EditPage({
   if (!report) notFound();
 
   // Roteamento por status — o editor é da fase de edição em diante.
+  if (report.status === 'purged') redirect(`/reports/${id}/history`);
   if (report.status === 'draft' || report.status === 'extracted') {
     redirect(`/reports/${id}/review`);
   }
@@ -103,6 +104,7 @@ export default async function EditPage({
       specLabel={specLabel}
       initialStatus={report.status as ReportStatus}
       initialView={initialView}
+      hasSavedWord={Boolean(report.working_docx_path)}
     />
   );
 }

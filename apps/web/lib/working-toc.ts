@@ -60,6 +60,7 @@ export async function prepareWorkingToc(
     )
     .eq('id', reportId)
     .eq('status', 'editing')
+    .is('deleted_at', null)
     .eq('working_docx_path', report.working_docx_path)
     .eq('working_docx_revision', report.working_docx_revision);
   // A session may acquire/refresh its lock while we prepare the package.

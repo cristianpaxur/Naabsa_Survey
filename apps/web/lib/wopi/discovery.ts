@@ -40,7 +40,7 @@ export async function getEditorUrlSrc(ext = 'docx', now = Date.now()): Promise<s
   if (!cache || now - cache.at > DISCOVERY_TTL_MS) {
     const base = process.env['COLLABORA_URL'];
     if (!base) throw new Error('COLLABORA_URL não configurado.');
-    const res = await fetch(`${base.replace(/\/$/, '')}/hosting/discovery`);
+    const res = await fetch(`${base.replace(/\/$/, '')}/hosting/discovery`, { signal: AbortSignal.timeout(12_000) });
     if (!res.ok) throw new Error(`discovery falhou: HTTP ${res.status}`);
     cache = { at: now, map: parseDiscovery(await res.text()) };
   }

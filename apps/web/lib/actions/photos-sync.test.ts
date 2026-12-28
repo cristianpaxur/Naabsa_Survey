@@ -68,6 +68,7 @@ vi.mock('@/lib/supabase/server', () => ({
                     : state.type === 'bqs_v5' ? { ...bqsV5Spec, photo_slots: [{ id: 'vessel', label: 'Vessel' }] }
                     : {
                       report_type: state.type,
+                      source: { common: { fields: {} } },
                       photo_slots: [{ id: 'vessel', label: 'Vessel' }],
                     },
                 },
@@ -120,8 +121,14 @@ it('revalida os dados do Draft Survey ao tentar avançar direto pelas fotos', as
   state.report.operator_overrides = { intermediate_date: '2026-07-29' };
   expect(await advance('r1')).toEqual({ ok: true });
   expect(transition).toHaveBeenCalledWith(expect.anything(), 'r1', 'in_review', 'editing', 'u1', {
-    expectedPhotoRevision: 7, expectedDataRevision: 3,
+    expectedPhotoRevision: 7, expectedDataRevision: 3, expectedWordRevision: 4,
   });
+});
+it('rejeita um campo obrigatório da spec ao avançar direto pelas fotos', async () => {
+  state.type = 'draft_survey';
+  state.report.extracted_data = { ...draftComplete, vessel_name: null };
+  expect(await advance('r1')).toMatchObject({ error: expect.stringContaining('revisão dos dados') });
+  expect(transition).not.toHaveBeenCalled();
 });
 it('BQS v5: dado que o modelo do cliente imprime, vazio, volta à revisão', async () => {
   state.type = 'bqs_v5';
@@ -173,7 +180,7 @@ describe('returning from photo allocation to an existing MSC Word', () => {
       'in_review',
       'editing',
       'u1',
-      { expectedPhotoRevision: 7 },
+      { expectedPhotoRevision: 7, expectedDataRevision: 3, expectedWordRevision: 5 },
     );
   });
   it('reports a failed synchronization and allows an explicit retry without queue deduplication', async () => {
@@ -198,4 +205,17 @@ it('não abre o editor do MSC sem um dado que o modelo do cliente imprime', asyn
   });
   expect(transition).not.toHaveBeenCalled();
   expect(enqueue).not.toHaveBeenCalled();
+});
+
+
+it('impede reabrir um Draft Survey que ficou sem as fotos confirmadas na volta', async () => {
+  state.type = 'draft_survey';
+  state.report.extracted_data = { ...draftComplete };
+  state.events.push({ action: 'working_docx_built', payload: {
+    generation: 'g1', photoRevision: 6, dataRevision: 3,
+  }, created_at: new Date().toISOString() });
+  expect(await advance('r1')).toMatchObject({ error: expect.stringMatching(/nova versão/i) });
+  expect(transition).not.toHaveBeenCalled();
+  state.events[0]!.payload.photoRevision = 7;
+  expect(await advance('r1')).toEqual({ ok: true });
 });

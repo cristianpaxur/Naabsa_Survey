@@ -10,6 +10,8 @@ import { enqueueBuildWorkingDocx, enqueueGeneratePdf, enqueuePreviewPdf } from '
 import { describeQueueFailure } from '@/lib/queue-error';
 import { latestJobOutcome, type AuditEventRow, type JobOutcome } from '@/lib/job-failure';
 import { signToken, WOPI_TOKEN_TTL_SECONDS } from '@/lib/wopi/token';
+import { currentLock } from '@/lib/wopi/lock';
+import { belongsToReport } from '@/lib/word-versions';
 import { getEditorUrlSrc } from '@/lib/wopi/discovery';
 import { prepareWorkingToc, type TocReport } from '@/lib/working-toc';
 
@@ -31,6 +33,8 @@ interface ReportRow {
   working_docx_revision: number;
   working_docx_generation: string;
   approved_docx_revision: number | null;
+  wopi_lock: string | null;
+  wopi_lock_expires_at: string | null;
 }
 
 async function loadReport(
@@ -39,8 +43,9 @@ async function loadReport(
 ): Promise<ReportRow | null> {
   const { data } = await supabase
     .from('reports')
-    .select('id,status,pdf_paths,working_docx_path,working_docx_revision,working_docx_generation,approved_docx_revision')
+    .select('id,status,pdf_paths,working_docx_path,working_docx_revision,working_docx_generation,approved_docx_revision,wopi_lock,wopi_lock_expires_at')
     .eq('id', reportId)
+    .is('deleted_at', null)
     .maybeSingle();
   return (data as ReportRow | null) ?? null;
 }
@@ -51,8 +56,9 @@ export async function beginDocumentSave(reportId: string): Promise<{ token: stri
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: 'Sessão expirada.' };
   const report = await loadReport(supabase, reportId);
-  if (report?.status !== 'editing' || !report.working_docx_path) return { error: 'Documento não disponível para salvar.' };
+  if (report?.status !== 'editing' || !belongsToReport(reportId, report.working_docx_path)) return { error: 'Documento não disponível para salvar.' };
   return { token: signSaveProof({ kind: 'request', reportId, userId: user.id,
+    generation: report.working_docx_generation,
     revision: report.working_docx_revision, path: report.working_docx_path }) };
 }
 
@@ -71,7 +77,8 @@ export async function confirmDocumentSave(reportId: string, token: string, outco
   const attempts = outcome === 'saved' ? 20 : 1;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const report = await loadReport(supabase, reportId);
-    if (report?.status !== 'editing' || !report.working_docx_path) break;
+    if (report?.status !== 'editing' || !belongsToReport(reportId, report.working_docx_path) ||
+        report.working_docx_generation !== request.generation) break;
     const confirmed = outcome === 'unmodified'
       ? report.working_docx_revision === request.revision && report.working_docx_path === request.path
       : report.working_docx_revision > request.revision;
@@ -90,11 +97,23 @@ export async function approve(reportId: string, receipt?: string): Promise<Appro
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: 'Sessão expirada.' };
   const proof = readSaveProof(receipt, 'saved', reportId, user.id);
-  if (!proof) return { error: 'Salve o documento no editor antes de aprovar.' };
-  const { error, count } = await supabase.from('reports').update({
+  if (!proof || !belongsToReport(reportId, proof.path)) return { error: 'Salve o documento no editor antes de aprovar.' };
+  if (proof.savedCopy === 'awaiting-preview')
+    return { error: 'Confira primeiro a prévia do Word salvo.' };
+  let update = supabase.from('reports').update({
     status: 'approved', approved_docx_path: proof.path, approved_docx_revision: proof.revision,
   } as never, { count: 'exact' }).eq('id', reportId).eq('status', 'editing')
+    .is('deleted_at', null)
     .eq('working_docx_revision', proof.revision).eq('working_docx_path', proof.path);
+  if (proof.savedCopy === 'preview-ready') {
+    const row = await loadReport(supabase, reportId);
+    if (!row || currentLock(row)) return { error: 'Há uma edição ativa. Confira o Word antes de aprovar.' };
+    for (const field of ['wopi_lock', 'wopi_lock_expires_at'] as const) {
+      const value = row[field];
+      update = value == null ? update.is(field, null) : update.eq(field, value);
+    }
+  }
+  const { error, count } = await update;
   if (error || count !== 1) return { error: 'O documento mudou ou não está em edição. Volte ao editor e salve novamente.' };
 
   // O próprio objeto imutável é o snapshot. Nenhuma cópia posterior à aprovação
@@ -103,7 +122,8 @@ export async function approve(reportId: string, receipt?: string): Promise<Appro
   await audit(supabase, { reportId, actor: user.id, action: 'document_snapshot',
     payload: { snapshot_path: proof.path, revision: proof.revision } });
   try {
-    await enqueueGeneratePdf({ reportId, approvedRevision: proof.revision });
+    const job = await enqueueGeneratePdf({ reportId, approvedRevision: proof.revision });
+    if (!job) throw new Error('A fila não aceitou a geração do PDF.');
     await audit(supabase, { reportId, actor: user.id, action: 'pdf_enqueued', payload: { revision: proof.revision } });
   } catch (err) {
     const failure = describeQueueFailure(err);
@@ -123,7 +143,7 @@ export async function approve(reportId: string, receipt?: string): Promise<Appro
  */
 export async function getEditorUrl(
   reportId: string,
-): Promise<{ url: string } | { pending: true } | { error: string; canRetry?: boolean }> {
+): Promise<{ url: string } | { pending: true } | { error: string; canRetry?: boolean; hasSavedWord?: boolean }> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -134,6 +154,7 @@ export async function getEditorUrl(
     .from('reports')
     .select('status, working_docx_path, working_docx_revision, wopi_lock, wopi_lock_expires_at')
     .eq('id', reportId)
+    .is('deleted_at', null)
     .maybeSingle();
   const report = data as TocReport | null;
   if (!report) return { error: 'Relatório não encontrado.' };
@@ -154,20 +175,29 @@ export async function getEditorUrl(
     return { pending: true };
   }
 
+  if (!belongsToReport(reportId, report.working_docx_path))
+    return { error: 'O Word salvo não corresponde ao relatório. Volte à revisão para conferir os dados.' };
   try {
     await prepareWorkingToc(supabase, reportId, report);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Não foi possível atualizar o índice.' };
+    return { error: error instanceof Error ? error.message : 'Não foi possível atualizar o índice.', hasSavedWord: true };
   }
 
-  const canWrite = report.status === 'editing';
-  const accessTokenTtl = (Math.floor(Date.now() / 1000) + WOPI_TOKEN_TTL_SECONDS) * 1000;
-  const token = signToken({ reportId, userId: user.id, canWrite }, WOPI_TOKEN_TTL_SECONDS);
-  const urlsrc = await getEditorUrlSrc('docx');
-  const wopiSrc = `${process.env['WOPI_PUBLIC_URL'] ?? ''}/api/wopi/files/${reportId}`;
-  const sep = urlsrc.endsWith('?') || urlsrc.endsWith('&') ? '' : urlsrc.includes('?') ? '&' : '?';
-  const url = `${urlsrc}${sep}WOPISrc=${encodeURIComponent(wopiSrc)}&access_token=${encodeURIComponent(token)}&access_token_ttl=${accessTokenTtl}&lang=pt-BR`;
-  return { url };
+  try {
+    const canWrite = report.status === 'editing';
+    const accessTokenTtl = (Math.floor(Date.now() / 1000) + WOPI_TOKEN_TTL_SECONDS) * 1000;
+    const token = signToken({ reportId, userId: user.id, canWrite }, WOPI_TOKEN_TTL_SECONDS);
+    const urlsrc = await getEditorUrlSrc('docx');
+    const wopiSrc = `${process.env['WOPI_PUBLIC_URL'] ?? ''}/api/wopi/files/${reportId}`;
+    const sep = urlsrc.endsWith('?') || urlsrc.endsWith('&') ? '' : urlsrc.includes('?') ? '&' : '?';
+    const url = `${urlsrc}${sep}WOPISrc=${encodeURIComponent(wopiSrc)}&access_token=${encodeURIComponent(token)}&access_token_ttl=${accessTokenTtl}&lang=pt-BR`;
+    return { url };
+  } catch {
+    return {
+      error: 'O editor on-line está indisponível. Você pode baixar o Word salvo e tentar abrir o editor novamente.',
+      hasSavedWord: true,
+    };
+  }
 }
 
 /**
@@ -196,6 +226,7 @@ export async function reopenDocumentEditor(
     .from('reports')
     .update({ wopi_lock: null, wopi_lock_expires_at: null } as never, { count: 'exact' })
     .eq('id', reportId)
+    .is('deleted_at', null)
     .eq('status', 'editing');
   if (error || count !== 1) {
     return { error: 'Não foi possível liberar a sessão anterior do editor. Tente novamente.' };
@@ -211,56 +242,96 @@ export async function reopenDocumentEditor(
 }
 
 /**
- * Pré-visualização FIEL: enfileira a geração do PDF REAL (mesmo do download) sem
- * transicionar o estado. Remove o preview anterior para o polling detectar o novo.
+ * O editor não abriu. Só autoriza conferir os bytes persistidos, sem simular
+ * um salvamento WOPI nem autorizar a aprovação antes de existir a prévia.
  */
+export async function beginSavedPreview(reportId: string): Promise<{ receipt: string } | { error: string }> {
+  const client = await createClient();
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return { error: 'Sessão expirada.' };
+  const row = await loadReport(client, reportId);
+  if (row?.status !== 'editing' || !belongsToReport(reportId, row.working_docx_path))
+    return { error: 'O Word salvo não está disponível para conferência.' };
+  if (currentLock(row))
+    return { error: 'Há uma sessão de edição ativa. Feche o editor antes de conferir a cópia salva.' };
+  return { receipt: signSaveProof({
+    kind: 'saved', reportId, userId: user.id,
+    revision: row.working_docx_revision, path: row.working_docx_path,
+    savedCopy: 'awaiting-preview',
+  }) };
+}
+
+async function previewSource(reportId: string, receipt?: string) {
+  const client = await createClient();
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return { error: 'Sessão expirada.' };
+  const proof = readSaveProof(receipt, 'saved', reportId, user.id);
+  const row = await loadReport(client, reportId);
+  if (!proof || row?.status !== 'editing' || row.working_docx_path !== proof.path ||
+      row.working_docx_revision !== proof.revision || !belongsToReport(reportId, proof.path))
+    return { error: 'A versão do documento mudou. Volte ao editor e confira o Word salvo.' };
+  if (proof.savedCopy && currentLock(row))
+    return { error: 'Há uma sessão de edição ativa. Confira a versão atual antes de prosseguir.' };
+  return { client, proof, user };
+}
+
+/** A prévia de outra revisão nunca é apagada nem reutilizada aqui. */
 export async function generatePreview(
   reportId: string,
+  receipt?: string,
 ): Promise<{ ok: true } | { error: string }> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { error: 'Sessão expirada.' };
-
-  const report = await loadReport(supabase, reportId);
-  if (!report) return { error: 'Relatório não encontrado.' };
-
-  const svc = createServiceClient();
-  await svc.storage.from('reports').remove([`${reportId}/preview.pdf`]).catch(() => {
-    /* não existia */
-  });
+  const source = await previewSource(reportId, receipt);
+  if ('error' in source) return { error: source.error! };
   try {
-    await enqueuePreviewPdf({ reportId });
+    const id = await enqueuePreviewPdf({ reportId, revision: source.proof.revision });
+    if (!id) throw new Error('A fila não aceitou a prévia.');
   } catch (err) {
     const failure = describeQueueFailure(err);
-    await audit(supabase, { reportId, actor: user.id, action: 'preview_enqueue_failed', payload: { message: failure.message, code: failure.code } });
+    await audit(source.client, { reportId, actor: source.user.id, action: 'preview_enqueue_failed',
+      payload: { message: failure.message, code: failure.code, revision: source.proof.revision } });
     return { error: failure.message };
   }
   return { ok: true };
 }
 
-/** URL assinada do preview.pdf quando pronto; `pending` enquanto o worker gera. */
-export async function getPreviewUrl(
+async function readPdfObject(path: string): Promise<Blob | null> {
+  const { data, error } = await createServiceClient().storage.from('reports').download(path);
+  if (error || !data || await data.slice(0, 5).text() !== '%PDF-' ||
+      !(await data.slice(-1024).text()).includes('%%EOF')) return null;
+  return data;
+}
+
+/** A rota local entrega o PDF por inteiro. Uma chave listada no Storage, sem
+ * arquivo disponível, ainda não autoriza a aprovação da cópia salva. */
+export async function readReportPdf(
   reportId: string,
-): Promise<{ url: string } | { pending: true } | { error: string }> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { error: 'Sessão expirada.' };
-
-  if (!await loadReport(supabase, reportId)) return { error: 'Relatório não encontrado.' };
-
-  const svc = createServiceClient();
-  const { data: files } = await svc.storage.from('reports').list(reportId, { limit: 100 });
-  if (!(files ?? []).some((f) => f.name === 'preview.pdf')) return { pending: true };
-
-  const { data, error } = await svc.storage
-    .from('reports')
-    .createSignedUrl(`${reportId}/preview.pdf`, 600);
-  if (error || !data?.signedUrl) return { pending: true };
-  return { url: data.signedUrl };
+  receipt?: string,
+): Promise<{ pdf: Blob; receipt?: string } | { pending: true } | { error: string }> {
+  if (receipt === undefined) {
+    const result = await finalPdfPath(reportId);
+    if ('error' in result) return result;
+    const pdf = await readPdfObject(result.path);
+    return pdf ? { pdf } : { error: 'Não foi possível ler o PDF final. Confira o arquivo e tente novamente.' };
+  }
+  const source = await previewSource(reportId, receipt);
+  if ('error' in source) return { error: source.error! };
+  const { proof } = source;
+  const storage = createServiceClient().storage.from('reports');
+  const dir = `${reportId}/previews`;
+  const prefix = `r${proof.revision}-`;
+  const { data: files, error: listError } = await storage.list(dir, { search: prefix, limit: 10 });
+  if (listError) return { error: 'Não foi possível consultar a prévia. Tente novamente.' };
+  const file = files?.find(f => f.name.startsWith(prefix) && /^[0-9a-f]{64}\.pdf$/.test(f.name.slice(prefix.length)));
+  if (!file) return { pending: true };
+  const pdf = await readPdfObject(`${dir}/${file.name}`);
+  if (!pdf) return { error: 'A prévia está indisponível ou incompleta. Gere uma nova prévia.' };
+  return {
+    pdf,
+    receipt: proof.savedCopy ? signSaveProof({
+      kind: 'saved', userId: source.user.id, reportId, path: proof.path,
+      revision: proof.revision, savedCopy: 'preview-ready',
+    }) : receipt!,
+  };
 }
 
 /** Últimos eventos de um par enfileirado/falhou no audit_log (mais recente 1º). */
@@ -327,7 +398,8 @@ export async function retryGeneratePdf(reportId: string): Promise<ApproveResult>
   }
 
   try {
-    await enqueueGeneratePdf({ reportId, approvedRevision: report.approved_docx_revision ?? report.working_docx_revision });
+    const job = await enqueueGeneratePdf({ reportId, approvedRevision: report.approved_docx_revision ?? report.working_docx_revision });
+    if (!job) throw new Error('A fila não aceitou a geração do PDF.');
   } catch (err) {
     const failure = describeQueueFailure(err);
     await audit(supabase, { reportId, actor: user.id, action: 'pdf_enqueue_failed', payload: { message: failure.message, code: failure.code } });
@@ -362,7 +434,8 @@ export async function retryBuildWorkingDocx(reportId: string): Promise<ApproveRe
 
   try {
     if (report.working_docx_path) return { ok: true };
-    await enqueueBuildWorkingDocx({ reportId, generation: report.working_docx_generation }, { dedupe: false });
+    const job = await enqueueBuildWorkingDocx({ reportId, generation: report.working_docx_generation }, { dedupe: false });
+    if (!job) throw new Error('A fila não aceitou a montagem do Word.');
   } catch (err) {
     const failure = describeQueueFailure(err);
     await audit(supabase, { reportId, actor: user.id, action: 'working_docx_enqueue_failed', payload: { message: failure.message, code: failure.code } });
@@ -377,13 +450,7 @@ export async function retryBuildWorkingDocx(reportId: string): Promise<ApproveRe
   return { ok: true };
 }
 
-/**
- * URL assinada de download do PDF final (008/T-009, RNF-05). Só disponível em
- * `generated`. TTL ≤ 10 min. Assina com service role (bucket privado).
- */
-export async function getDownloadUrl(
-  reportId: string,
-): Promise<{ url: string } | { error: string }> {
+async function finalPdfPath(reportId: string): Promise<{ path: string } | { error: string }> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -392,17 +459,33 @@ export async function getDownloadUrl(
 
   const report = await loadReport(supabase, reportId);
   if (!report) return { error: 'Relatório não encontrado.' };
-  if (report.status !== 'generated') {
+  if (report.status !== 'generated' && report.status !== 'purged') {
     return { error: 'O PDF ainda não está pronto.' };
   }
   // Versão mais recente (pdf_paths acumula final-v{n}.pdf — 010/T-005).
   const path = report.pdf_paths?.[report.pdf_paths.length - 1];
-  if (!path) return { error: 'PDF não encontrado.' };
+  if (!path?.startsWith(reportId + '/') ||
+      !/^final(?:-v\d+(?:-r\d+)?)?\.pdf$/.test(path.slice(reportId.length + 1)))
+    return { error: 'PDF final não encontrado neste relatório.' };
 
+  return { path };
+}
+
+/**
+ * URL assinada de download do PDF final (008/T-009, RNF-05). Só disponível em
+ * `generated` ou após retenção dos insumos. TTL ≤ 10 min. Assina com service role (bucket privado).
+ */
+export async function getDownloadUrl(
+  reportId: string,
+  download = false,
+): Promise<{ url: string } | { error: string }> {
+  const result = await finalPdfPath(reportId);
+  if ('error' in result) return result;
+  const { path } = result;
   const svc = createServiceClient();
   const { data, error } = await svc.storage
     .from('reports')
-    .createSignedUrl(path, 600);
+    .createSignedUrl(path, 600, { download });
   if (error || !data?.signedUrl) {
     return { error: 'Falha ao gerar o link de download.' };
   }

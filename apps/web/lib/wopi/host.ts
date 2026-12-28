@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { verifyToken, type WopiClaims } from './token';
 import type { WopiReport } from './lock';
 import { isCurrentAccessToken } from '@/lib/users/access';
+import { isReportWord } from '@naabsa/core/report-word';
 
 export { canPutFile, currentLock, lockDecision } from './lock';
 export type { WopiReport, LockOutcome } from './lock';
@@ -72,7 +73,7 @@ export async function authWopi(
     .eq('id', id)
     .is('deleted_at', null)
     .maybeSingle();
-  if (!data) {
+  if (!data || (data.working_docx_path != null && !isReportWord(id, data.working_docx_path))) {
     return {
       ok: false,
       res: NextResponse.json({ error: 'report not found' }, { status: 404 }),

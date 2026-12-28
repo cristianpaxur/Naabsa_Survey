@@ -3,10 +3,11 @@
 import './editor.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { beginDocumentSave, confirmDocumentSave, getEditorUrl, reopenDocumentEditor, retryBuildWorkingDocx } from '@/lib/actions/editor';
+import { beginDocumentSave, beginSavedPreview, confirmDocumentSave, getEditorUrl, reopenDocumentEditor, retryBuildWorkingDocx } from '@/lib/actions/editor';
 import { returnToPhotos } from '@/lib/actions/photos';
 import type { ReportStatus } from '@/lib/state-machine';
 import { ReportProgress } from '@/components/reports/ReportProgress';
+import { WordDownload } from '@/components/reports/WordDownload';
 import { PreviewPanel } from './PreviewPanel';
 import { PreviewShell } from './PreviewShell';
 import { isCollaboraSaveSessionInvalid, requestCollaboraSave } from './collabora-save';
@@ -27,15 +28,19 @@ export function CollaboraEditor({
   specLabel,
   initialStatus,
   initialView = 'edit',
+  hasSavedWord = false,
 }: {
   reportId: string;
   vesselName: string | null;
   specLabel: string;
   initialStatus: ReportStatus;
   initialView?: 'edit' | 'preview';
+  hasSavedWord?: boolean;
 }) {
   const router = useRouter();
   const [view, setView] = useState<'edit' | 'preview'>(initialView);
+  const [savedCopy, setSavedCopy] = useState(false);
+  const [checkingCopy, setCheckingCopy] = useState(false);
   const [autoApprove, setAutoApprove] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [state, setState] = useState<LoadState>('loading');
@@ -52,6 +57,7 @@ export function CollaboraEditor({
   const [returningToPhotos, setReturningToPhotos] = useState(false);
   const [iframeKey, setIframeKey] = useState(0);
   const [iframeReady, setIframeReady] = useState(false);
+  const [wordReady, setWordReady] = useState(hasSavedWord);
   const [buildFailed, setBuildFailed] = useState(false);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -67,6 +73,7 @@ export function CollaboraEditor({
     const tick = async (): Promise<void> => {
       const res = await getEditorUrl(reportId).catch(() => ({ error: 'Falha de conexão ao preparar o documento.', canRetry: true }));
       if ('url' in res) {
+        setWordReady(true);
         setUrl(res.url);
         setState('ready');
         return;
@@ -75,6 +82,7 @@ export function CollaboraEditor({
         // Build morto no dead-letter (014/T-005): sem polling cego — mostra o
         // motivo e o "Tentar de novo" re-enfileira a montagem.
         setBuildFailed('canRetry' in res && res.canRetry === true);
+        if ('hasSavedWord' in res && res.hasSavedWord) setWordReady(true);
         setError(res.error);
         setState('error');
         return;
@@ -123,11 +131,11 @@ export function CollaboraEditor({
     });
   }, [url, initialStatus]);
 
-  const saveAndThen = useCallback(async (next: () => void) => {
+  const saveAndThen = useCallback(async (next: (receipt?: string) => void | Promise<void>) => {
     if (savingRef.current || needsReopen) return;
     const win = iframeRef.current?.contentWindow;
     if (!url || !win || !iframeReady) { setSaveError('O editor ainda não está disponível.'); return; }
-    if (initialStatus !== 'editing') { next(); return; }
+    if (initialStatus !== 'editing') { await next(); return; }
     savingRef.current = true;
     setSaving(true);
     setSaveError(null);
@@ -140,7 +148,7 @@ export function CollaboraEditor({
       const outcome = await requestCollaboraSave(window, win, new URL(url).origin, controller.signal);
       const saved = await confirmDocumentSave(reportId, request.token, outcome);
       if ('error' in saved) throw new Error(saved.error);
-      if (!controller.signal.aborted) { setSaveReceipt(saved.receipt); next(); }
+      if (!controller.signal.aborted) { setSaveReceipt(saved.receipt); await next(saved.receipt); }
     } catch (err) {
       if (!controller.signal.aborted) {
         setSaveError(err instanceof Error ? err.message : 'Não foi possível salvar. Tente novamente.');
@@ -152,9 +160,9 @@ export function CollaboraEditor({
     }
   }, [url, reportId, initialStatus, needsReopen, iframeReady]);
 
-  const goBackToPhotos = useCallback(() => {
+  const goBackToPhotos = useCallback((receipt?: string) => {
     setReturningToPhotos(true);
-    void returnToPhotos(reportId).then((result) => {
+    void returnToPhotos(reportId, receipt).catch(() => ({ error: 'Falha de conexão ao voltar às fotos.' })).then((result) => {
       if ('error' in result) {
         setSaveError(result.error);
         setReturningToPhotos(false);
@@ -164,6 +172,22 @@ export function CollaboraEditor({
     });
   }, [reportId, router]);
 
+  async function showSavedPreview() {
+    setCheckingCopy(true);
+    try {
+      const result = await beginSavedPreview(reportId);
+      if ('error' in result) { setError(result.error); return; }
+      setAutoApprove(false);
+      setSavedCopy(true);
+      setSaveReceipt(result.receipt);
+      setView('preview');
+    } catch {
+      setError('Não foi possível abrir a prévia da cópia salva. Tente novamente.');
+    } finally {
+      setCheckingCopy(false);
+    }
+  }
+
   if (view === 'preview') {
     return (
       <PreviewShell progress={<ReportProgress current="pdf" />}>
@@ -172,7 +196,9 @@ export function CollaboraEditor({
           initialStatus={initialStatus}
           autoApprove={autoApprove}
           saveReceipt={saveReceipt}
+          savedCopy={savedCopy}
           onBackToEdit={() => {
+            setSavedCopy(false);
             setAutoApprove(false);
             setIframeReady(false);
             setView('edit');
@@ -212,6 +238,13 @@ export function CollaboraEditor({
           ) : state === 'ready' && !needsReopen && iframeReady ? (
             <span className="ed-savechip ed-savechip--saved">✓ Edição nativa · salva automaticamente</span>
           ) : null}
+          {state === 'ready' && iframeReady && !needsReopen ? (
+            <WordDownload reportId={reportId} disabled={busy} saveFirst={saveAndThen} />
+          ) : wordReady ? (
+            <WordDownload reportId={reportId} label="Baixar último Word salvo" />
+          ) : state === 'loading' ? (
+            <WordDownload reportId={reportId} draft />
+          ) : null}
           <button
             className="ed-btn"
             disabled={busy}
@@ -237,6 +270,15 @@ export function CollaboraEditor({
           style={{ background: '#fbeceb', color: '#9b2a2c', padding: '8px 24px', fontSize: 13 }}
         >
           {saveError}
+          {state === 'ready' && wordReady && !readOnly && (
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0' }}>
+              {iframeReady && !needsReopen && (
+                <WordDownload reportId={reportId} label="Baixar último Word salvo" />
+              )}
+              <WordDownload reportId={reportId} draft />
+              <span>Alterações ainda sem confirmação podem ficar fora do arquivo.</span>
+            </div>
+          )}
           {!iframeReady && !needsReopen && (
             <button className="ed-btn" style={{ marginLeft: 12 }} onClick={onIframeLoad}>
               Tentar conexão
@@ -269,7 +311,7 @@ export function CollaboraEditor({
                   }
                   setNeedsReopen(false);
                   setIframeKey((key) => key + 1);
-                  setSaveError('Editor reaberto. Confira o texto antes de salvar e aprovar.');
+                  setSaveError(null);
                   setReopening(false);
                   load();
                 }}
@@ -296,10 +338,23 @@ export function CollaboraEditor({
       ) : (
         <div className="ed-canvas-scroll">
           {state === 'error' ? (
-            <div className="ed-preview__placeholder">
-              {error ?? 'Não foi possível abrir o editor.'}{' '}
+            <section className="ed-recovery" aria-labelledby="word-recovery">
+              <h2 id="word-recovery">Não foi possível abrir o editor</h2>
+              <p role="alert">{error}</p>
+              <p>{wordReady
+                ? 'O Word salvo continua disponível na barra acima.'
+                : 'Seus dados estão salvos. O rascunho inclui os dados da revisão, sem fotos nem alterações do editor.'}</p>
+              <div className="ed-recovery__actions">
+              {wordReady && !readOnly && (
+                <button type="button" className="ed-btn ed-btn--primary"
+                  disabled={checkingCopy || returningToPhotos} onClick={() => void showSavedPreview()}>
+                  {checkingCopy ? 'Conferindo…' : 'Conferir Word salvo e gerar PDF'}
+                </button>
+              )}
+              {!readOnly && <WordDownload reportId={reportId} draft />}
               <button
                 onClick={() => {
+                  if (checkingCopy) return;
                   // Falha definitiva do build: re-enfileira antes de voltar ao polling.
                   if (buildFailed) {
                     void retryBuildWorkingDocx(reportId).catch(() => ({ error: 'Falha de conexão. Tente novamente.' })).then((r) => {
@@ -310,18 +365,16 @@ export function CollaboraEditor({
                     load();
                   }
                 }}
-                style={{ marginLeft: 8, textDecoration: 'underline', background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+                className="ed-btn"
               >
                 Tentar de novo
               </button>
-              {buildFailed && !readOnly && (
-                // A montagem recusada (ex.: dado que o modelo do cliente exige)
-                // só se resolve corrigindo os dados: volta à revisão.
+              {!readOnly && (
                 <button
-                  disabled={returningToPhotos}
+                  disabled={returningToPhotos || checkingCopy}
                   onClick={() => {
                     setReturningToPhotos(true);
-                    void returnToPhotos(reportId).then((result) => {
+                    void returnToPhotos(reportId).catch(() => ({ error: 'Falha de conexão ao voltar à revisão.' })).then((result) => {
                       if ('error' in result) {
                         setError(result.error);
                         setReturningToPhotos(false);
@@ -330,12 +383,13 @@ export function CollaboraEditor({
                       router.push(`/reports/${reportId}/review`);
                     });
                   }}
-                  style={{ marginLeft: 8, textDecoration: 'underline', background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+                  className={wordReady ? 'ed-btn' : 'ed-btn ed-btn--primary'}
                 >
                   {returningToPhotos ? 'Voltando…' : 'Voltar à revisão dos dados'}
                 </button>
               )}
-            </div>
+              </div>
+            </section>
           ) : (
             <div className="ed-preview__placeholder">
               <span className="ed-spinner" /> Preparando o documento… (montando o .docx do relatório)

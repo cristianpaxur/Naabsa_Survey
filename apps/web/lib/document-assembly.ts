@@ -8,6 +8,7 @@ import {
   runExtraction,
   DRAFT_SURVEY_SHEET_PHASES,
   draftSurveySheetImagePath,
+  isReportSpreadsheet,
   type ReportSpec,
   type FieldValue,
   type TipTapDoc,
@@ -81,13 +82,14 @@ export interface AssembleInput {
  */
 async function loadSheetImages(
   reportId: string,
+  spreadsheetPath: string,
 ): Promise<Record<string, string | null>> {
   const out: Record<string, string | null> = { initial: null, intermediate: null, final: null };
   try {
     const svc = createServiceClient();
     const { data } = await svc.storage.from('reports').list(`${reportId}/sheets`);
     for (const phase of DRAFT_SURVEY_SHEET_PHASES) {
-      const path = draftSurveySheetImagePath(reportId, phase);
+      const path = draftSurveySheetImagePath(reportId, phase, spreadsheetPath);
       if (data?.some((file) => path.endsWith(`/${file.name}`))) out[phase] = path;
     }
   } catch {
@@ -104,20 +106,11 @@ async function loadSheetImages(
  * grades vazias sem quebrar o documento.
  */
 async function loadTables(
-  supabase: ServerClient,
-  reportId: string,
+  path: string,
   spec: ReportSpec,
   variant: string | null,
 ): Promise<Record<string, FieldValue[][]>> {
   try {
-    const { data: row } = await supabase
-      .from('reports')
-      .select('spreadsheet_path')
-      .eq('id', reportId)
-      .maybeSingle();
-    const path = (row as { spreadsheet_path: string | null } | null)?.spreadsheet_path;
-    if (!path) return {};
-
     const svc = createServiceClient();
     const { data: blob, error } = await svc.storage.from('reports').download(path);
     if (error || !blob) return {};
@@ -162,8 +155,12 @@ export async function assembleDocument(
     );
     if (decimals !== undefined) numberFormats[name] = decimals;
   }
-  const tables = await loadTables(supabase, reportId, input.spec, input.variant);
-  const sheetImages = await loadSheetImages(reportId);
+  const { data: row } = await supabase.from('reports').select('spreadsheet_path')
+    .eq('id', reportId).is('deleted_at', null).maybeSingle();
+  const path = (row as { spreadsheet_path?: string } | null)?.spreadsheet_path;
+  const [tables, sheetImages] = isReportSpreadsheet(reportId, path)
+    ? await Promise.all([loadTables(path, input.spec, input.variant), loadSheetImages(reportId, path)])
+    : [{}, {}];
 
   return builder({ spec: input.spec, variant: input.variant, data, numberFormats, tables, photos, sheetImages });
 }

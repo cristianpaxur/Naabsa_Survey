@@ -24,6 +24,16 @@ describe('pendingRequiredSlots — fotos nunca obrigatórias (política do clien
 });
 
 describe('photoAdvanceBlockReason', () => {
+  it('orienta corrigir um recorte corrompido, sem liberar a imagem inteira', () => {
+    const photo = { slot_id: 'cover', status: 'done', processed_path: 'cover.jpg', ai_suggested: false };
+    expect(photoAdvanceBlockReason([{ ...photo, crop: { x: .25, y: 0, width: .76, height: .2 } }])).toMatch(/recorte/i);
+    expect(photoAdvanceBlockReason([{ ...photo, crop: { x: .25, y: 0, width: .75, height: .2 } }])).toBeNull();
+  });
+  it('uma foto com falha exige ação, em vez de sugerir espera sem fim', () => {
+    expect(photoAdvanceBlockReason([{
+      slot_id: 'cover', status: 'error', processed_path: null, ai_suggested: false,
+    }])).toMatch(/remova|substitua/i);
+  });
   it('bloqueia uma sugestão ainda não confirmada', () => {
     expect(photoAdvanceBlockReason([{
       slot_id: 'cover', status: 'done', processed_path: 'cover.jpg', ai_suggested: true,

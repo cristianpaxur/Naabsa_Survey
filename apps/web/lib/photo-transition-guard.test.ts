@@ -38,7 +38,7 @@ describe('photo revision when entering editing', () => {
       transition(client as never, 'r1', 'in_review', 'editing', 'u1', {
         expectedPhotoRevision: 7,
       }),
-    ).rejects.toThrow('transição abortada');
+    ).rejects.toThrow(/mudou.*Recarregue/);
     expect(row.status).toBe('in_review');
   });
 });

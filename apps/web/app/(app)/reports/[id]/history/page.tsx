@@ -8,6 +8,8 @@
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
+import { FinalPdfDownload } from '@/components/reports/FinalPdfDownload';
+import { WordDownload } from '@/components/reports/WordDownload';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import type { ReportStatus } from '@/lib/state-machine';
 
@@ -33,10 +35,13 @@ const VERDE = '#16a34a';
 
 const ACTION_META: Record<string, { label: string; color: string }> = {
   created: { label: 'Relatório criado', color: NAVY },
+  spreadsheet_replaced: { label: 'Planilha substituída', color: AZUL },
   upload: { label: 'Planilha enviada', color: AZUL },
   extraction: { label: 'Extração de dados', color: ROCHA },
   override: { label: 'Campo editado', color: AMBAR },
-  document_snapshot: { label: 'Snapshot do documento', color: AMBAR },
+  document_snapshot: { label: 'Versão aprovada do documento', color: AMBAR },
+  word_version_archived: { label: 'Versão anterior do Word preservada', color: ROCHA },
+  working_docx_built: { label: 'Word montado', color: VERDE },
   document_assembled: { label: 'Documento montado', color: ROCHA },
   transition: { label: 'Status alterado', color: VERMELHO },
   pdf_enqueued: { label: 'PDF enfileirado', color: ROCHA },
@@ -160,6 +165,7 @@ export default async function HistoryPage({ params }: PageProps) {
         style={{
           display: 'flex',
           alignItems: 'center',
+          flexWrap: 'wrap',
           gap: 14,
           marginBottom: 28,
           paddingBottom: 20,
@@ -189,6 +195,10 @@ export default async function HistoryPage({ params }: PageProps) {
             {rows.length !== 1 ? 's' : ''}
           </p>
         </div>
+        {['approved', 'generated', 'purged'].includes(report.status) && (
+          <WordDownload reportId={id} label="Baixar Word aprovado" />
+        )}
+        {['generated', 'purged'].includes(report.status) && <FinalPdfDownload reportId={id} />}
         <StatusBadge status={report.status as ReportStatus} />
       </div>
 

@@ -92,7 +92,7 @@ export async function enqueueGeneratePdf(
 
 /** Enfileira a geração do PDF de PRÉ-VISUALIZAÇÃO (não transiciona o estado). */
 export async function enqueuePreviewPdf(
-  payload: GeneratePdfPayload,
+  payload: { reportId: string; revision: number },
 ): Promise<string | null> {
   const boss = await getBoss();
   return boss.send(PREVIEW_PDF_QUEUE, payload);

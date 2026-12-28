@@ -3,6 +3,9 @@ import type { ReportSpec } from '@naabsa/core';
 import { createClient } from '@/lib/supabase/server';
 import { loadUIPhotos } from '@/lib/photos';
 import { PhotosClient } from '@/components/photos/PhotosClient';
+import { WordDownload } from '@/components/reports/WordDownload';
+import { WordVersionPanel } from '@/components/reports/WordVersionPanel';
+import { previousWordPath } from '@/lib/word-versions';
 import { ReportProgress } from '@/components/reports/ReportProgress';
 
 /**
@@ -24,13 +27,17 @@ export default async function PhotosPage({
 
   const { data: reportRow } = await supabase
     .from('reports')
-    .select('id,status,spec_id,vessel_name,variant')
+    .select('id,status,spec_id,vessel_name,variant,data_revision,working_docx_path,working_docx_revision,working_docx_generation')
     .eq('id', id)
     .is('deleted_at', null)
     .maybeSingle();
   const report = reportRow as {
     id: string;
     status: string;
+    working_docx_path: string | null;
+    data_revision: number;
+    working_docx_revision: number;
+    working_docx_generation: string;
     spec_id: string;
     vessel_name: string | null;
     variant: string | null;
@@ -54,6 +61,8 @@ export default async function PhotosPage({
   const slots = spec?.photo_slots ?? [];
 
   const photos = await loadUIPhotos(supabase, id);
+  const hasPrevious = spec?.report_type === 'draft_survey' && report.working_docx_revision > 0 &&
+    Boolean(await previousWordPath(supabase, id, report.working_docx_generation));
 
   const metaLabel = report.variant ? report.variant : 'sem variante';
 
@@ -64,7 +73,20 @@ export default async function PhotosPage({
       metaLabel={metaLabel}
       slots={slots}
       initialPhotos={photos}
-      progress={<ReportProgress current="photos" links={{ review: `/reports/${id}/review` }} />}
+      progress={<>
+        <ReportProgress current="photos" links={{ review: `/reports/${id}/review` }} />
+        {spec?.report_type !== 'draft_survey' && report.working_docx_path && (
+          <div style={{ marginTop: 16, display: 'flex' }}>
+            <WordDownload reportId={id} label="Baixar último Word salvo" />
+          </div>
+        )}
+        {spec?.report_type === 'draft_survey' && (
+          <WordVersionPanel
+            context="photos" reportId={id} dataRevision={report.data_revision} hasPrevious={hasPrevious}
+            savedRevision={report.working_docx_path ? report.working_docx_revision : null}
+          />
+        )}
+      </>}
     />
   );
 }
