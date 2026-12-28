@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as mscBuilder from '../lib/buildDocxMsc';
 import * as sheetImage from '../lib/sheetImage';
+import { measureBookmarkPages } from '../lib/soffice';
 import {
   buildWorkingDocx,
   loadReport,
@@ -39,6 +40,11 @@ vi.mock('../lib/soffice', () => ({
         's3_7',
         's3_8',
         's4',
+        's4_1',
+        's4_2',
+        's4_3',
+        's4_4',
+        's4_5',
         's5',
         's5_1',
         's5_2',
@@ -46,6 +52,10 @@ vi.mock('../lib/soffice', () => ({
         's5_4',
         's5_5',
         's6',
+        's6_1',
+        's6_2',
+        's6_3',
+        's7',
       ].map((id) => [id, 3]),
     ),
   })),
@@ -204,6 +214,8 @@ describe('precisão efetiva na montagem usada por working DOCX e PDF', () => {
     expect(built.data['initial_start']).toBe('07:55');
     expect(built.data['final_start']).toBe('14:30');
     expect(built.data['initial_end']).toBe('10:20');
+    expect(new PizZip(built.docx).file('word/document.xml')!.asText())
+      .toContain('<wp:extent cx="5181600" cy="3886200"/>');
   });
 
   it('omite o print intermediário com O19 inválido em um relatório já extraído', async () => {
@@ -299,8 +311,11 @@ describe('precisão efetiva na montagem usada por working DOCX e PDF', () => {
     };
 
     const row = await loadReport(svc as never, 'r1');
+    // A última linha da capa passou para a página 2 na primeira tentativa.
+    vi.mocked(measureBookmarkPages).mockResolvedValueOnce({ s1: 4 });
     const built = await buildWorkingDocx(svc as never, 'r1', row!);
-
+    expect(new PizZip(built.docx).file('word/document.xml')!.asText())
+      .toContain('<wp:extent cx="4762500" cy="3571875"/>');
     expect(built.data['initial_start']).toBe('07:55');
     expect(built.data['initial_end']).toBe('10:00');
     expect(built.data['intermediate_cargo_quantity']).toBeNull();

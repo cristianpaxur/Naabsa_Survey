@@ -143,6 +143,8 @@ describe('Golden DOCX — planilhas reais e builders atuais', () => {
       );
       expect(documentXml).toContain('w:name="s1"');
       expect(documentXml).toContain('w:name="s6"');
+      expect(documentXml).toContain('w:name="s7"');
+      expect(documentXml.indexOf('w:name="s6"')).toBeGreaterThan(documentXml.indexOf('w:name="s5_5"'));
       expect(documentXml).toContain('<w:hyperlink w:anchor="s1"');
       expect(documentXml).toContain('<w:hyperlink w:anchor="s6"');
       expect(documentXml.match(/<w:pageBreakBefore\/>/g) ?? []).toHaveLength(1);
@@ -175,8 +177,9 @@ describe('Golden DOCX — planilhas reais e builders atuais', () => {
     const text = paragraphs(zip).join('\n');
     expect(text).not.toContain('Intermediate');
     expect(text).toContain('4.1. Draft readings');
-    expect(text).toContain('3.6. Photographic Report');
-    expect(text).toContain('4.6. Photographic Report');
+    expect(text.match(/Photographic Report/g)).toHaveLength(2);
+    expect(text).toContain('5.1. Initial');
+    expect(text).toContain('5.2. Final');
     expect(zip.file('word/document.xml')!.asText()).not.toContain(
       'w:name="s4"',
     );
@@ -221,7 +224,8 @@ describe('Golden DOCX — planilhas reais e builders atuais', () => {
     const text = paragraphs(zip).join('\n');
     expect(text).not.toContain('Intermediate');
     expect(text).toContain('4.1. Draft readings');
-    expect(text).toContain('4.6. Photographic Report');
+    expect(text).toContain('5.1. Initial');
+    expect(text).toContain('5.2. Final');
     expect(xml).not.toContain('w:name="s4"');
   });
 

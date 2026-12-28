@@ -118,38 +118,6 @@
     {
       "source": 43,
       "reason": "Contents entry \"Draft Survey\" has no section in the reference body"
-    },
-    {
-      "source": 62,
-      "reason": "photos sit under each phase since 2026-09-14 (commit 28a5b35); the reference has one section after Final"
-    },
-    {
-      "source": 63,
-      "reason": "photos sit under each phase since 2026-09-14 (commit 28a5b35); the reference has one section after Final"
-    },
-    {
-      "source": 64,
-      "reason": "photos sit under each phase since 2026-09-14 (commit 28a5b35); the reference has one section after Final"
-    },
-    {
-      "source": 65,
-      "reason": "photos sit under each phase since 2026-09-14 (commit 28a5b35); the reference has one section after Final"
-    },
-    {
-      "source": 285,
-      "reason": "photos sit under each phase since 2026-09-14 (commit 28a5b35); the reference has one section after Final"
-    },
-    {
-      "source": 287,
-      "reason": "photos sit under each phase since 2026-09-14 (commit 28a5b35); the reference has one section after Final"
-    },
-    {
-      "source": 289,
-      "reason": "photos sit under each phase since 2026-09-14 (commit 28a5b35); the reference has one section after Final"
-    },
-    {
-      "source": 291,
-      "reason": "photos sit under each phase since 2026-09-14 (commit 28a5b35); the reference has one section after Final"
     }
   ],
   "paragraphs": [
@@ -278,12 +246,6 @@
       "toc": true
     },
     {
-      "source": 62,
-      "text": "Photographic Report",
-      "toc": true,
-      "placed_after": 49
-    },
-    {
       "source": 50,
       "text": "Intermediate",
       "toc": true,
@@ -320,13 +282,6 @@
       "when": "intermediate"
     },
     {
-      "source": 62,
-      "text": "Photographic Report",
-      "toc": true,
-      "when": "intermediate",
-      "placed_after": 55
-    },
-    {
       "source": 56,
       "text": "Final",
       "toc": true
@@ -359,8 +314,23 @@
     {
       "source": 62,
       "text": "Photographic Report",
+      "toc": true
+    },
+    {
+      "source": 63,
+      "text": "Initial",
+      "toc": true
+    },
+    {
+      "source": 64,
+      "text": "Intermediate",
       "toc": true,
-      "placed_after": 61
+      "when": "intermediate"
+    },
+    {
+      "source": 65,
+      "text": "Final",
+      "toc": true
     },
     {
       "source": 66,
@@ -633,11 +603,6 @@
       "text": "Initial Draft details"
     },
     {
-      "source": 285,
-      "text": "Photographic Report",
-      "placed_after": 180
-    },
-    {
       "source": 185,
       "text": "Intermediate",
       "when": "intermediate"
@@ -817,12 +782,6 @@
       "when": "intermediate"
     },
     {
-      "source": 285,
-      "text": "Photographic Report",
-      "when": "intermediate",
-      "placed_after": 231
-    },
-    {
       "source": 235,
       "text": "Final"
     },
@@ -976,8 +935,20 @@
     },
     {
       "source": 285,
-      "text": "Photographic Report",
-      "placed_after": 282
+      "text": "Photographic Report"
+    },
+    {
+      "source": 287,
+      "text": "Initial"
+    },
+    {
+      "source": 289,
+      "text": "Intermediate",
+      "when": "intermediate"
+    },
+    {
+      "source": 291,
+      "text": "Final"
     },
     {
       "source": 294,

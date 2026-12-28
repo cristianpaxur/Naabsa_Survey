@@ -105,9 +105,12 @@ the photograph prototypes before producing a real report.
 cada parágrafo do Word anotado do cliente, com `{*}` no lugar dos dados. São o
 oráculo de `draftSurveyFidelity.test.ts` e `mscTemplateFidelity.test.ts`: cada
 parágrafo precisa aparecer inteiro e na ordem no DOCX gerado. Não edite os JSON
-à mão. Rode de novo, da raiz do repositório:
+à mão. O Draft tem uma única seção fotográfica antes de Attachment. A capa e
+os quadros de leitura permanecem nos locais originais. Recrie o DOCX e o texto
+de referência da raiz do repositório com os comandos abaixo.
 
 ```powershell
+python -I scripts\build_draft_survey_template.py
 python -I scripts\build_draft_survey_model_text.py
 python -I scripts\build_msc_model_text.py --source 'C:\path\MSC Report - revisado.docx'
 ```

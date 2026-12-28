@@ -10,9 +10,9 @@ in document order, and keeps the client's characters, except:
   loading / discharge wording) become the wildcard ``{*}``. Highlighted runs
   separated only by spaces or by the ``/`` of a variant pair are one wildcard,
   and an annotation next to a wildcard belongs to it;
-* the entries of ``MODEL_FIXES`` and ``LAYOUT``, each listed with its reason.
-  These are typos, copy-paste duplicates and unmarked data in the reference,
-  and the layout already in production. They never add report wording.
+* the entries of ``MODEL_FIXES``, each listed with its reason.
+  These are typos, copy-paste duplicates and unmarked data in the reference.
+  They never add report wording or change the order of sections.
 
 Whitespace runs become one space and dot leaders become ``…``, so spacing and
 leader length are not treated as wording. Contents entries keep only their
@@ -49,7 +49,7 @@ SLOT = '{*}'
 PARAGRAPHS = 299
 CHECKPOINTS = {8: 'Survey Report', 39: 'Contents', 95: 'Background', 143: 'Initial', 285: 'Photographic Report'}
 TOC = range(41, 67)
-INTERMEDIATE = set(range(185, 234)) | set(range(50, 56)) | {64}
+INTERMEDIATE = set(range(185, 234)) | set(range(50, 56)) | {64, 289}
 
 PARTIES = 'the highlighted parties appear only when cited (client note in the reference)'
 FIGURE_PARTY = 'the party label comes from the DS sheet column B (cell note in the reference)'
@@ -77,18 +77,6 @@ MODEL_FIXES: list[tuple[int, str, str, str]] = [
 OMITTED = {
     43: 'Contents entry "Draft Survey" has no section in the reference body',
 }
-# Layout in production since 2026-09-14 (commit 28a5b35, "fix cover and phase
-# photo sections"): each phase ends with its own "Photographic Report"
-# subsection instead of one section after Final. Not in the reference; the
-# wording is the reference's own heading.
-PHOTO_LAYOUT = 'photos sit under each phase since 2026-09-14 (commit 28a5b35); the reference has one section after Final'
-LAYOUT_OMITTED = {
-    62: PHOTO_LAYOUT, 63: PHOTO_LAYOUT, 64: PHOTO_LAYOUT, 65: PHOTO_LAYOUT,
-    285: PHOTO_LAYOUT, 287: PHOTO_LAYOUT, 289: PHOTO_LAYOUT, 291: PHOTO_LAYOUT,
-}
-# (insert after source paragraph, copied from source paragraph)
-LAYOUT_INSERTED = [(49, 62), (55, 62), (61, 62), (180, 285), (231, 285), (282, 285)]
-
 # Runtime gate (apps/worker/src/lib/clientModelGate.ts). A party figure line
 # exists only for a party cited in the DS sheet (client note), one per party.
 PARTY_LINES = {194: 'intermediate_party_1', 195: 'intermediate_party_2', 196: 'intermediate_party_3',
@@ -225,34 +213,26 @@ def extract(document_xml: bytes) -> list[dict]:
         used.add(index)
 
     items = []
-    inserted = dict(LAYOUT_INSERTED)
     for index in sorted(texts):
         text = texts[index]
-        if index in OMITTED or index in LAYOUT_OMITTED:
-            pass
-        elif text.replace(SLOT, '').strip():
+        if index not in OMITTED and text.replace(SLOT, '').strip():
             items.append(item(index, text))
-        if index in inserted:
-            items.append(item(inserted[index], texts[inserted[index]], placed_after=index))
     return items
 
 
-def item(index: int, text: str, placed_after: int | None = None) -> dict:
+def item(index: int, text: str) -> dict:
     result: dict = {'source': index, 'text': text}
     if index in TOC:
         result['toc'] = True
-    phase_of = placed_after if placed_after is not None else index
-    if phase_of in INTERMEDIATE:
+    if index in INTERMEDIATE:
         result['when'] = 'intermediate'
-    if placed_after is None and index in PARTY_LINES:
+    if index in PARTY_LINES:
         result['when'] = PARTY_LINES[index]
-    if placed_after is None and index in OPTIONAL_SLOTS:
+    if index in OPTIONAL_SLOTS:
         slots = text.count(SLOT)
         if max(OPTIONAL_SLOTS[index]) >= slots:
             raise RuntimeError(f'Paragraph {index} has {slots} values; review OPTIONAL_SLOTS')
         result['optional_slots'] = OPTIONAL_SLOTS[index]
-    if placed_after is not None:
-        result['placed_after'] = placed_after
     return result
 
 
@@ -278,7 +258,7 @@ def main() -> int:
         ],
         'omitted': [
             {'source': index, 'reason': reason}
-            for index, reason in sorted({**OMITTED, **LAYOUT_OMITTED}.items())
+            for index, reason in sorted(OMITTED.items())
         ],
         'paragraphs': items,
     }

@@ -116,7 +116,7 @@ describe('buildReportDocxFromTemplate', () => {
     });
     const xml = new PizZip(docx).file('word/document.xml')!.asText();
     const heading = xml.indexOf('w:name="s1"');
-    const lastTocEntry = xml.lastIndexOf('w:anchor="s6"', heading);
+    const lastTocEntry = xml.lastIndexOf('w:anchor="s7"', heading);
     expect(lastTocEntry).toBeGreaterThan(-1);
     const startOfEntry = xml.lastIndexOf('<w:p ', lastTocEntry);
     const endOfEntry = xml.indexOf('</w:p>', lastTocEntry) + '</w:p>'.length;
@@ -145,7 +145,7 @@ describe('buildReportDocxFromTemplate', () => {
     expect(text).toContain('August 18th, 2026, from 06:30 up to 08:00 h');
   });
 
-  it('mantém ocultas as bordas das três tabelas Draft readings', async () => {
+  it('mantém a grade original e impede a divisão das três tabelas Draft readings', async () => {
     const docx = await buildReportDocxFromTemplate({
       data: { intermediate_date: '2026-08-15', intermediate_cargo_quantity: 60000 },
       variant: 'loading', logo: null, sheetImages: {}, phasePhotos: {}, acting: {},
@@ -153,10 +153,15 @@ describe('buildReportDocxFromTemplate', () => {
     const xml = new PizZip(docx).file('word/document.xml')!.asText();
     for (const bookmark of ['s3_1', 's4_1', 's5_1']) {
       const table = xml.match(new RegExp(`w:name="${bookmark}"(?:(?!<\\/w:p>).)*<\\/w:p>(<w:tbl\\b.*?<\\/w:tbl>)`, 's'))?.[1] ?? '';
-      const borders = table.match(/<w:tblBorders>.*?<\/w:tblBorders>/s)?.[0] ?? '';
-      for (const side of ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']) {
-        expect(borders, `${bookmark} ${side}`).toContain(`<w:${side} w:val="nil"`);
+      expect(table, bookmark).toContain('<w:tblStyle w:val="Tabelacomgrade"/>');
+      // O original só mostra a grade em Initial. Nas demais, o próprio
+      // Word define seis bordas "none" sobre o estilo Table Grid.
+      if (bookmark === 's3_1') expect(table).not.toContain('<w:tblBorders>');
+      else {
+        const borders = table.match(/<w:tblBorders>.*?<\/w:tblBorders>/s)?.[0] ?? '';
+        expect(borders.match(/w:val="none"/g), bookmark).toHaveLength(6);
       }
+      expect(table.match(/<w:cantSplit\/>/g)).toHaveLength(4);
     }
   });
 
@@ -169,6 +174,13 @@ describe('buildReportDocxFromTemplate', () => {
     }));
     const rels = zip.file('word/_rels/document.xml.rels')!.asText();
     const body = zip.file('word/document.xml')!.asText();
+    const cover = body.slice(0, body.indexOf('>Contents</w:t>'));
+    // Word and Collabora must fit the same contacts below the full frame.
+    expect(cover.match(/w:lineRule="exact"/g)).toHaveLength(33);
+    expect(cover).toContain('<wp:extent cx="5181600" cy="3886200"/>');
+    const picture = cover.match(/<w:p\b[^>]*>.*?<\/w:p>/gs)?.find(p => p.includes('<w:drawing>'));
+    expect(picture).toBeDefined();
+    expect(picture).not.toContain('w:lineRule="exact"');
     for (const original of ['image1.jpeg', 'image2.emf', 'image3.png']) {
       expect(zip.file('word/media/' + original), original).toBeNull();
       expect(rels).not.toContain('media/' + original);
@@ -183,7 +195,10 @@ describe('buildReportDocxFromTemplate', () => {
       const file = 'word/' + rel.match(/Target="([^"]+)"/)![1];
       used.add(file);
       const image = zip.file(file)!.asNodeBuffer();
-      const pixel = await sharp(image).ensureAlpha().raw().toBuffer();
+      const { width, height } = await sharp(image).metadata();
+      const pixel = await sharp(image)
+        .extract({ left: Math.floor(width! / 2), top: Math.floor(height! / 2), width: 1, height: 1 })
+        .ensureAlpha().raw().toBuffer();
       expect([...pixel]).toEqual(!withPhotos && index === 0
         ? [0, 0, 0, 0] : [34, 102, 153, 255]);
     }
@@ -293,27 +308,25 @@ describe('buildReportDocxFromTemplate', () => {
     ).toEqual([true, true, true]);
 
     const headingsThatCannotBeOrphans = paragraphs.filter((paragraph) =>
-      /w:name="s[345](?:_[16])?"/.test(paragraph),
+      /w:name="(?:s[345](?:_1)?|s6(?:_[123])?|s7)"/.test(paragraph),
     );
-    expect(headingsThatCannotBeOrphans).toHaveLength(9);
+    expect(headingsThatCannotBeOrphans).toHaveLength(11);
     expect(
       headingsThatCannotBeOrphans.every((paragraph) =>
         paragraph.includes('<w:keepNext/>'),
       ),
     ).toBe(true);
 
-    for (const bookmark of ['s3_6', 's4_6', 's5_6']) {
+    for (const bookmark of ['s6', 's6_1', 's6_2', 's6_3', 's7']) {
       expect(documentXml).toContain(`w:name="${bookmark}"`);
       expect(documentXml).toContain(`w:anchor="${bookmark}"`);
     }
-    expect(documentXml).not.toMatch(/w:(?:name|anchor)="s6_[123]"/);
-    expect(documentXml).not.toMatch(/w:(?:name|anchor)="s7"/);
-    expect(documentXml).toContain('w:name="s6"');
-    expect(documentXml).toContain('w:anchor="s6"');
-    expect(documentXml).toContain('3.6. Photographic Report');
-    expect(documentXml).toContain('4.6. Photographic Report');
-    expect(documentXml).toContain('5.6. Photographic Report');
-    expect(documentXml).not.toContain('{photo_no}');
+    expect(documentXml).not.toMatch(/w:(?:name|anchor)="s[345]_6"/);
+    expect(documentXml.match(/Photographic Report/g)).toHaveLength(2);
+    expect(documentXml).toContain('6.1. Initial');
+    expect(documentXml).toContain('6.2. Intermediate');
+    expect(documentXml).toContain('6.3. Final');
+    expect(documentXml).not.toMatch(/\{(?:photo|toc)_/);
 
     const paragraphIndex = (marker: string) =>
       paragraphs.findIndex((paragraph) => paragraph.includes(marker));
@@ -325,17 +338,18 @@ describe('buildReportDocxFromTemplate', () => {
     const order = [
       paragraphIndex('w:name="s3_5"'),
       drawings[1]!,
-      paragraphIndex('w:name="s3_6"'),
-      drawings[2]!,
       paragraphIndex('w:name="s4_5"'),
-      drawings[3]!,
-      paragraphIndex('w:name="s4_6"'),
-      drawings[4]!,
+      drawings[2]!,
       paragraphIndex('w:name="s5_5"'),
-      drawings[5]!,
-      paragraphIndex('w:name="s5_6"'),
-      drawings[6]!,
+      drawings[3]!,
       paragraphIndex('w:name="s6"'),
+      paragraphIndex('w:name="s6_1"'),
+      drawings[4]!,
+      paragraphIndex('w:name="s6_2"'),
+      drawings[5]!,
+      paragraphIndex('w:name="s6_3"'),
+      drawings[6]!,
+      paragraphIndex('w:name="s7"'),
     ];
     expect(order.every((position) => position >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -354,11 +368,14 @@ describe('buildReportDocxFromTemplate', () => {
 
     const documentXml = new PizZip(docx).file('word/document.xml')!.asText();
     expect(documentXml.match(/<w:drawing>/g)).toHaveLength(5);
-    expect(documentXml).toContain('w:name="s3_6"');
-    expect(documentXml).not.toMatch(/w:(?:name|anchor)="s4_6"/);
-    expect(documentXml).toContain('w:name="s5_6"');
-    expect(documentXml).toContain('4.6. Photographic Report');
-    expect(documentXml).not.toContain('5.6. Photographic Report');
+    expect(documentXml).toContain('w:name="s6_1"');
+    expect(documentXml).not.toMatch(/w:(?:name|anchor)="s6_2"/);
+    expect(documentXml).toContain('w:name="s6_3"');
+    expect(documentXml).toContain('5.1. Initial');
+    expect(documentXml).toContain('5.2. Final');
+    expect(documentXml).not.toContain('5.3. Final');
+    expect(documentXml).not.toContain('Intermediate');
+    expect(documentXml.match(/Photographic Report/g)).toHaveLength(2);
   });
 
   it('uses at most two photo columns and preserves the single-photo layout', async () => {
@@ -382,9 +399,9 @@ describe('buildReportDocxFromTemplate', () => {
       const to = documentXml.indexOf(`w:name="${end}"`, from + 1);
       return documentXml.slice(from, to);
     };
-    const initial = phaseXml('s3_6', 's4');
-    const intermediate = phaseXml('s4_6', 's5');
-    const final = phaseXml('s5_6', 's6');
+    const initial = phaseXml('s6_1', 's6_2');
+    const intermediate = phaseXml('s6_2', 's6_3');
+    const final = phaseXml('s6_3', 's7');
 
     expect(initial.match(/<w:tbl>/g)).toHaveLength(1);
     expect(initial.match(/<w:tr>/g)).toHaveLength(3);
@@ -406,7 +423,7 @@ describe('buildReportDocxFromTemplate', () => {
     expect(documentXml.match(/<w:cantSplit\/>/g)).toHaveLength(16);
     const initialPhotoHeading =
       documentXml.match(
-        /<w:p\b[^>]*>(?:(?!<\/w:p>).)*w:name="s3_6"(?:(?!<\/w:p>).)*<\/w:p>/s,
+        /<w:p\b[^>]*>(?:(?!<\/w:p>).)*w:name="s6_1"(?:(?!<\/w:p>).)*<\/w:p>/s,
       )?.[0] ?? '';
     expect(initialPhotoHeading).not.toContain('<w:pageBreakBefore/>');
     const intermediateHeading =
@@ -414,6 +431,39 @@ describe('buildReportDocxFromTemplate', () => {
         /<w:p\b[^>]*>(?:(?!<\/w:p>).)*w:name="s4"(?:(?!<\/w:p>).)*<\/w:p>/s,
       )?.[0] ?? '';
     expect(intermediateHeading).not.toContain('<w:pageBreakBefore/>');
+  });
+
+  it('encaixa fotos verticais sem esticar ou cortar e mantém a ordem em uma grade ímpar', async () => {
+    const portrait = await sharp({
+      create: { width: 540, height: 1080, channels: 3, background: '#ee2200' },
+    }).png().toBuffer();
+    const wide = await sharp({
+      create: { width: 1200, height: 600, channels: 3, background: '#0033cc' },
+    }).png().toBuffer();
+    const zip = new PizZip(await buildReportDocxFromTemplate({
+      data: {}, variant: 'loading', logo: null, acting: {}, sheetImages: {},
+      phasePhotos: { initial: [portrait, wide, portrait], final: [wide] },
+    }));
+    const xml = zip.file('word/document.xml')!.asText();
+    const gallery = xml.slice(xml.indexOf('w:name="s6_1"'), xml.indexOf('w:name="s7"'));
+    expect(gallery.match(/<w:tr>/g)).toHaveLength(2);
+    const rels = zip.file('word/_rels/document.xml.rels')!.asText();
+    const colors = [];
+    for (const [, id] of gallery.matchAll(/r:embed="([^"]+)"/g)) {
+      const target = rels.match(new RegExp(`<Relationship(?=[^>]*Id="${id}")[^>]*Target="([^"]+)"`))![1]!;
+      const bytes = zip.file('word/' + target)!.asNodeBuffer();
+      const { data, info } = await sharp(bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const pixel = (x: number, y: number) => {
+        const i = (Math.floor(y * info.height) * info.width + Math.floor(x * info.width)) * 3;
+        return data.subarray(i, i + 3).toString('hex');
+      };
+      const color = pixel(0.5, 0.5);
+      colors.push(color);
+      expect(info.width / info.height).toBeCloseTo(4 / 3, 2);
+      expect(pixel(0.1, 0.5)).toBe(color === 'ee2200' ? 'ffffff' : color);
+      expect(pixel(0.5, 0.1)).toBe(color === '0033cc' ? 'ffffff' : color);
+    }
+    expect(colors).toEqual(['ee2200', '0033cc', 'ee2200', '0033cc']);
   });
 
   it('limits embedded photo pixels and supports a compact physical scale', async () => {

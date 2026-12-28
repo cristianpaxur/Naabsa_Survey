@@ -56,7 +56,7 @@ const COMPACT_GRID_PHOTO_SIZE = [270, 203] as const;
 const COMPACT_PHOTO_GRID_WIDTH_TWIPS = 9360;
 // Two rows or fewer can use the complete 7.125 in source body width. Five or
 // six photos use the compact source-derived geometry so the 2 x 3 grid still
-// fits directly below the phase spreadsheet image.
+// fits together in the photographic report.
 const WIDE_GRID_PHOTO_SIZE = [330, 248] as const;
 const WIDE_PHOTO_GRID_WIDTH_TWIPS = 10260;
 
@@ -77,168 +77,6 @@ function requiredPartIndex(
   return index;
 }
 
-function rewritePhotoHeading(
-  block: string[],
-  oldBookmark: string,
-  newBookmark: string,
-  oldLabel: string,
-): string[] {
-  return block.map((part) =>
-    part
-      .replace(`w:name="${oldBookmark}"`, `w:name="${newBookmark}"`)
-      .replace(
-        new RegExp(`(<w:t\\b[^>]*>)${oldLabel}(<\\/w:t>)`),
-        '$1Photographic Report$2',
-      ),
-  );
-}
-
-function movePhotographicReportsIntoPhases(parts: string[]): void {
-  const bodyPhotoStart = requiredPartIndex(
-    parts,
-    (part) => part.includes('w:name="s6"'),
-    'seção Photographic Report',
-  );
-  const bodyAttachmentStart = requiredPartIndex(
-    parts,
-    (part) => part.includes('w:name="s7"'),
-    'seção Attachment',
-  );
-  const bodyBlock = (bookmark: string, closeTag: string) => {
-    const start = requiredPartIndex(
-      parts,
-      (part) => part.includes(`w:name="${bookmark}"`),
-      `bookmark ${bookmark}`,
-    );
-    const end = requiredPartIndex(
-      parts,
-      (part) => part.includes(closeTag),
-      closeTag,
-    );
-    return parts.slice(start, end + 1);
-  };
-  const initialPhotos = rewritePhotoHeading(
-    bodyBlock('s6_1', '{/photosInitial}'),
-    's6_1',
-    's3_6',
-    'Initial',
-  );
-  const intermediatePhotos = rewritePhotoHeading(
-    bodyBlock('s6_2', '{/photosIntermediate}'),
-    's6_2',
-    's4_6',
-    'Intermediate',
-  );
-  const finalPhotos = rewritePhotoHeading(
-    bodyBlock('s6_3', '{/photosFinal}'),
-    's6_3',
-    's5_6',
-    'Final',
-  );
-  parts.splice(bodyPhotoStart, bodyAttachmentStart - bodyPhotoStart);
-
-  for (const [sheetTag, photoBlock] of [
-    ['{%%sheetInitial}', initialPhotos],
-    ['{%%sheetIntermediate}', intermediatePhotos],
-    ['{%%sheetFinal}', finalPhotos],
-  ] as const) {
-    const sheet = requiredPartIndex(
-      parts,
-      (part) => part.includes(sheetTag),
-      sheetTag,
-    );
-    parts.splice(sheet + 1, 0, ...photoBlock);
-  }
-
-  const tocPhotoStart = requiredPartIndex(
-    parts,
-    (part) => part.includes('w:anchor="s6"'),
-    'entrada Photographic Report do sumário',
-  );
-  const tocAttachmentStart = requiredPartIndex(
-    parts,
-    (part) => part.includes('w:anchor="s7"'),
-    'entrada Attachment do sumário',
-  );
-  const tocEntry = (
-    oldAnchor: string,
-    newAnchor: string,
-    oldLabel: string,
-    newLabel: string,
-    oldPageTag: string,
-    newPageTag: string,
-  ) => {
-    const index = requiredPartIndex(
-      parts,
-      (part) => part.includes(`w:anchor="${oldAnchor}"`),
-      `entrada ${oldAnchor} do sumário`,
-    );
-    return parts[index]!.replaceAll(
-      `w:anchor="${oldAnchor}"`,
-      `w:anchor="${newAnchor}"`,
-    )
-      .replace(oldLabel, newLabel)
-      .replace(oldPageTag, newPageTag);
-  };
-  const initialToc = tocEntry(
-    's6_1',
-    's3_6',
-    '{photo_no}.1. Initial',
-    '3.6. Photographic Report',
-    '{toc_s6_1}',
-    '{toc_s3_6}',
-  );
-  const intermediateToc = tocEntry(
-    's6_2',
-    's4_6',
-    '{photo_no}.2. Intermediate',
-    '4.6. Photographic Report',
-    '{toc_s6_2}',
-    '{toc_s4_6}',
-  );
-  const finalToc = tocEntry(
-    's6_3',
-    's5_6',
-    '{photo_no}.{photo_final_subno}. Final',
-    '{final_no}.6. Photographic Report',
-    '{toc_s6_3}',
-    '{toc_s5_6}',
-  );
-  parts.splice(tocPhotoStart, tocAttachmentStart - tocPhotoStart);
-
-  for (const [anchor, entry] of [
-    ['s3_5', initialToc],
-    ['s4_5', intermediateToc],
-    ['s5_5', finalToc],
-  ] as const) {
-    const index = requiredPartIndex(
-      parts,
-      (part) => part.includes(`w:anchor="${anchor}"`),
-      `entrada ${anchor} do sumário`,
-    );
-    parts.splice(index + 1, 0, entry);
-  }
-
-  const tocAttachment = requiredPartIndex(
-    parts,
-    (part) => part.includes('w:anchor="s7"'),
-    'entrada Attachment do sumário',
-  );
-  parts[tocAttachment] = parts[tocAttachment]!.replaceAll(
-    'w:anchor="s7"',
-    'w:anchor="s6"',
-  ).replace('{toc_s7}', '{toc_s6}');
-  const bodyAttachment = requiredPartIndex(
-    parts,
-    (part) => part.includes('w:name="s7"'),
-    'bookmark Attachment',
-  );
-  parts[bodyAttachment] = parts[bodyAttachment]!.replace(
-    'w:name="s7"',
-    'w:name="s6"',
-  );
-}
-
 function prepareTemplateLayout(zip: PizZip): void {
   const file = zip.file('word/document.xml');
   if (!file) throw new Error('Template DOCX sem word/document.xml.');
@@ -254,16 +92,10 @@ function prepareTemplateLayout(zip: PizZip): void {
       : paragraph.replace(/(<w:p\b[^>]*>)/, '$1<w:pPr><w:keepNext/></w:pPr>');
   };
   const keepReadingTableTogether = (table: string): string => {
-    const border = (side: string) => `<w:${side} w:val="nil"/>`;
-    const borders = `<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')}</w:tblBorders>`;
-    const borderless = table.replace(/<w:tblPr\b[^>]*>.*?<\/w:tblPr>/s, (properties) =>
-      /<w:tblBorders>.*?<\/w:tblBorders>/s.test(properties)
-        ? properties.replace(/<w:tblBorders>.*?<\/w:tblBorders>/s, borders)
-        : properties.replace('</w:tblPr>', `${borders}</w:tblPr>`),
-    );
+    // Keep the client’s native borders (grid on Initial only).
     const rows = table.match(/<w:tr\b[^>]*>.*?<\/w:tr>/gs) ?? [];
     let rowIndex = 0;
-    return borderless.replace(/<w:tr\b[^>]*>.*?<\/w:tr>/gs, (row) => {
+    return table.replace(/<w:tr\b[^>]*>.*?<\/w:tr>/gs, (row) => {
       let prepared = /<w:cantSplit\b/.test(row)
         ? row
         : /<w:trPr\b[^>]*>/.test(row)
@@ -276,8 +108,6 @@ function prepareTemplateLayout(zip: PizZip): void {
       return prepared;
     });
   };
-
-  movePhotographicReportsIntoPhases(parts);
 
   // The section break now starts Background on its own page. The template's
   // old padding after Contents can overflow onto an otherwise empty page.
@@ -300,7 +130,7 @@ function prepareTemplateLayout(zip: PizZip): void {
   );
 
   for (let index = 0; index < parts.length - 3; index += 1) {
-    if (!/w:name="s[345]_[15]"/.test(parts[index] ?? '')) continue;
+    if (!/w:name="(?:s[345]_[15]|s6|s7)"/.test(parts[index] ?? '')) continue;
     const spacer = parts[index + 2] ?? '';
     const spacerText = [...spacer.matchAll(/<w:t(?:\s[^>]*)?>(.*?)<\/w:t>/gs)]
       .map((match) => match[1] ?? '')
@@ -351,7 +181,7 @@ function prepareTemplateLayout(zip: PizZip): void {
           );
     }
     if (
-      (/w:name="s[345](?:_[156])?"/.test(paragraph) ||
+      (/w:name="(?:s[345](?:_[15])?|s6(?:_[123])?|s7)"/.test(paragraph) ||
         /Draft (?:details|Details)/.test(paragraphText)) &&
       !/<w:hyperlink\b/.test(paragraph)
     ) {
@@ -426,9 +256,9 @@ function arrangePhasePhotosInTwoColumns(
   if (!file) throw new Error('Template DOCX sem word/document.xml.');
   let xml = file.asText();
   const phases = [
-    { name: 'initial', bookmark: 's3_6', boundaries: ['s4', 's5'] },
-    { name: 'intermediate', bookmark: 's4_6', boundaries: ['s5'] },
-    { name: 'final', bookmark: 's5_6', boundaries: ['s6'] },
+    { name: 'initial', bookmark: 's6_1', boundaries: ['s6_2', 's6_3'] },
+    { name: 'intermediate', bookmark: 's6_2', boundaries: ['s6_3'] },
+    { name: 'final', bookmark: 's6_3', boundaries: ['s7'] },
   ] as const;
 
   for (const phase of phases) {
@@ -600,22 +430,23 @@ function tocData(
     's3_3',
     's3_4',
     's3_5',
-    's3_6',
     's4',
     's4_1',
     's4_2',
     's4_3',
     's4_4',
     's4_5',
-    's4_6',
     's5',
     's5_1',
     's5_2',
     's5_3',
     's5_4',
     's5_5',
-    's5_6',
     's6',
+    's6_1',
+    's6_2',
+    's6_3',
+    's7',
   ];
   for (const id of ids)
     result[`toc_${id}`] = pages?.[id] == null ? '' : String(pages[id]);
@@ -703,6 +534,8 @@ function makeTemplateData(input: DocxInput): Record<string, unknown> {
     summer_dwt: numericField('summer_dwt', 3, '', true),
     hasIntermediate,
     final_no: hasIntermediate ? 5 : 4,
+    photo_no: hasIntermediate ? 6 : 5,
+    photo_final_subno: hasIntermediate ? 3 : 2,
     initial_narrative: phaseNarrative('initial', finalActing),
     intermediate_narrative: phaseNarrative('intermediate', intermediateActing),
     final_narrative: phaseNarrative('final', finalActing),
@@ -806,8 +639,10 @@ export async function renderFromTemplate(
         .resize({
           width: displaySize[0] * 2,
           height: displaySize[1] * 2,
-          fit: 'inside',
-          withoutEnlargement: true,
+          // Word gives the drawing a fixed extent. Contain the full source
+          // within that frame, so a portrait isn't stretched to landscape.
+          fit: 'contain',
+          background: '#ffffff',
         })
         .png({ compressionLevel: 9, adaptiveFiltering: true })
         .toBuffer();

@@ -493,11 +493,16 @@ export async function buildWorkingDocx(
     },
   };
   const modelConditions = draftSurveyModelConditions(base);
-  const photoScales = [0.92, 0.84] as const;
+  // Start with the client's original frame. Only shrink on a failed layout check.
+  const photoScales = [1, 0.92, 0.84] as const;
   for (const [index, photoScale] of photoScales.entries()) {
     const candidate = { ...base, photoScale };
     const pass1 = await buildReportDocx(candidate);
     const pages = await measureBookmarkPages(pass1);
+    const isLast = index === photoScales.length - 1;
+    // A long name can move the last contact onto page 2. That page is
+    // non-empty, so the ink check alone cannot detect this overflow.
+    if (!isLast && (pages['s1'] ?? 3) > 3) continue;
     const docx = await buildReportDocx({ ...candidate, tocPages: pages });
     const qaPdf = await convertDocxToPdf(docx);
     const qa = await validateDocumentLayout(qaPdf);
@@ -508,7 +513,6 @@ export async function buildWorkingDocx(
     if (qa.ok)
       return { docx, data, variant, modelConditions };
 
-    const isLast = index === photoScales.length - 1;
     if (!isLast) continue;
     if (qa.blankPages.length > 0) {
       throw new Error(

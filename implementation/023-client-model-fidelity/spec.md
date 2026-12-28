@@ -51,9 +51,9 @@ com motivo. Nenhuma frase foi escrita pelo desenvolvedor:
 - nomes de partes atuantes do exemplo (Terminal’s, Buyer’s, Canpotex’s, Customs’) e
   a lista de participantes → curinga, porque vêm da planilha;
 - entrada órfã "Draft Survey" do sumário → omitida;
-- fotos: o modelo tem a seção "7. Photographic Report" depois das fases; o gerador põe
-  "Photographic Report" dentro de cada fase desde 14/09/2026 (commit `28a5b35`).
-  O oráculo registra a troca em `LAYOUT_OMITTED`/`LAYOUT_INSERTED`.
+- a partir da [implementação 025](../025-homologacao-word/spec.md), a seção
+  fotográfica volta ao fim do documento, antes dos anexos. A ordem das fases
+  segue o corpo do Word do cliente e os marcadores do índice são renumerados.
 
 ## Correções feitas
 

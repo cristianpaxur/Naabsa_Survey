@@ -11,7 +11,7 @@ const draft = (intermediate: boolean) =>
     sheetImages: {},
     phasePhotos: {},
     acting: {},
-    tocPages: { s1: 3, s3_6: 7, s5_6: 12, s6: 13 },
+    tocPages: { s1: 3, s6: 6, s6_1: 7, s6_2: 9, s6_3: 12, s7: 13 },
   });
 
 describe('páginas dinâmicas do sumário', () => {
@@ -24,20 +24,21 @@ describe('páginas dinâmicas do sumário', () => {
         xml.match(
           /<w:hyperlink\b[^>]*w:anchor="s\d+(?:_\d+)?"[^>]*>.*?<\/w:hyperlink>/gs,
         ) ?? [];
-      expect(links.length).toBeGreaterThan(10);
+      expect(links).toHaveLength(intermediate ? 25 : 18);
       for (const link of links) {
         const anchor = link.match(/w:anchor="([^"]+)"/)![1];
         expect(link, anchor).toContain(`PAGEREF ${anchor} `);
         expect(xml).toContain(`w:name="${anchor}"`);
       }
-      expect(xml).toContain('PAGEREF s3_6 ');
-      expect(xml).toContain('PAGEREF s5_6 ');
-      expect(xml.includes('PAGEREF s4_6 ')).toBe(intermediate);
+      expect(xml).toContain('PAGEREF s6_1 ');
+      expect(xml).toContain('PAGEREF s7 ');
+      expect(xml).toContain('PAGEREF s6_3 ');
+      expect(xml.includes('PAGEREF s6_2 ')).toBe(intermediate);
       expect(zip.file('word/settings.xml')!.asText()).toMatch(
         /<w:updateFields\b[^>]*w:val="(?:true|1)"/,
       );
       const finalPhotos = links.find((link) =>
-        link.includes('w:anchor="s5_6"'),
+        link.includes('w:anchor="s6_3"'),
       )!;
       expect(finalPhotos).toContain('>12</w:t>');
     },

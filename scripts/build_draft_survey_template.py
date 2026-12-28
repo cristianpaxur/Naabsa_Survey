@@ -189,6 +189,30 @@ def set_toc_paragraph(paragraph: etree._Element, label: str, token: str, anchor:
     paragraph.append(hyperlink)
 
 
+def preserve_cover_spacing(paragraphs: list[etree._Element]) -> None:
+    """Use the reference's line heights even when Tahoma is substituted.
+
+    Word uses roughly 1.21 times the point size on the cover. Collabora's
+    automatic spacing adds about 30 pt and spills the last contact onto a
+    second page. Let the inline picture choose its own height.
+    """
+    for p in paragraphs:
+        if text_of(p) == "{%%coverPhoto}":
+            continue
+        pp = p.find("w:pPr", NS)
+        size = pp.find("w:rPr/w:sz", NS)
+        if size is None:
+            size = p.find("w:r/w:rPr/w:sz", NS)
+        half_points = int(size.get(W + "val")) if size is not None else 22
+        spacing = pp.find("w:spacing", NS)
+        if spacing is None:
+            spacing = etree.Element(W + "spacing")
+            before = next(child for child in pp if child.tag in (W + "jc", W + "rPr"))
+            before.addprevious(spacing)
+        spacing.set(W + "line", str(round(half_points * 12.1)))
+        spacing.set(W + "lineRule", "exact")
+
+
 def build_document_xml(xml: bytes) -> bytes:
     parser = etree.XMLParser(remove_blank_text=False)
     root = etree.fromstring(xml, parser)
@@ -333,6 +357,7 @@ def build_document_xml(xml: bytes) -> bytes:
         set_page_break_before(paragraph)
     # Cover photo is the first inline body drawing. Header drawings live outside document.xml.
     set_paragraph(drawing_paragraphs[0], [("{%%coverPhoto}", "normal")])
+    preserve_cover_spacing(paragraphs[:34])
 
     # Remove red image captions; the image paragraph itself already expresses the section.
     remove_paragraph(paragraphs[183])
