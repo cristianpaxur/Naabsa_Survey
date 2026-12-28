@@ -5,6 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { validate } from './validate';
 import { validateSpec } from '../spec-schema';
 import type { FieldValue, ReportSpec } from '../types';
 import {
@@ -58,6 +59,19 @@ describe('BQS — campos do modelo do cliente', () => {
     expect(issues.map((issue) => issue.field)).not.toContain('cover_port');
     // Fluxômetro sem leitura sai "Out of order", não "—".
     expect(issues.map((issue) => issue.field)).not.toContain('barge_open_flowmeter');
+  });
+
+  it('v5 separa informações auxiliares não declaradas de zeros e de campos obrigatórios', () => {
+    const issues = issuesOf({ barge_close_aft: 0, barge_flowmeter_calibration: 'N/A' }, 5);
+    for (const name of ['barge_thermometer_seal', 'barge_thermometer_calibration', 'temperature_overflow', 'barge_close_fore']) {
+      expect(issues).toContainEqual([name, 'warning']);
+      expect(issues).not.toContainEqual([name, 'error']);
+    }
+    expect(issues.some(([name]) => name === 'barge_close_aft' || name === 'barge_flowmeter_calibration')).toBe(false);
+    // O total é obrigatório na própria especificação, validada antes do modelo.
+    expect(validate({}, spec(5), null)).toContainEqual(expect.objectContaining({ field: 'barge_close_air', level: 'error' }));
+    for (const name of ['client', 'operator', 'vessel_open_fore'])
+      expect(issues).toContainEqual([name, 'error']);
   });
 
   it('v5: a diferença da barcaça só é exigida com a declaração do inspetor', () => {

@@ -276,31 +276,37 @@ function FieldInput({
     case 'string':
     case 'date':
     case 'time': {
-      const currentValue = typeof value === 'string' ? value : '';
+      // Campos de data do navegador não exibem os códigos da calibração.
+      // Mostre a origem separadamente e só altere se o usuário digitar uma data.
+      const code = def.type === 'date' && (value === 'N/A' || value === 'N/I') ? value : null;
+      const currentValue = !code && typeof value === 'string' ? value : '';
       return (
-        <input
-          key={currentValue}
-          type={def.type === 'string' ? 'text' : def.type}
-          aria-label={def.label}
-          style={inputStyle}
-          defaultValue={currentValue}
-          disabled={disabled}
-          onBlur={event => {
-            const input = event.currentTarget;
-            if (input.validity.badInput) {
-              onInvalid(def.type === 'date' ? 'Confira a data.' : 'Confira o horário.');
-              return;
-            }
-            const next = input.value.trim();
-            input.value = next;
-            if (next !== currentValue) void onChange(next);
-            else onInvalid(null);
-          }}
-          onKeyDown={event => {
-            if (event.key === 'Escape') event.currentTarget.value = currentValue;
-            if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur();
-          }}
-        />
+        <>
+          {code && <small>Planilha · {code}</small>}
+          <input
+            key={currentValue}
+            type={def.type === 'string' ? 'text' : def.type}
+            aria-label={def.label}
+            style={inputStyle}
+            defaultValue={currentValue}
+            disabled={disabled}
+            onBlur={event => {
+              const input = event.currentTarget;
+              if (input.validity.badInput) {
+                onInvalid(def.type === 'date' ? 'Confira a data.' : 'Confira o horário.');
+                return;
+              }
+              const next = input.value.trim();
+              input.value = next;
+              if (next !== currentValue) void onChange(next);
+              else onInvalid(null);
+            }}
+            onKeyDown={event => {
+              if (event.key === 'Escape') event.currentTarget.value = currentValue;
+              if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur();
+            }}
+          />
+        </>
       );
     }
 

@@ -13,10 +13,21 @@ cor tem um papel:
 | Fonte vermelha | Endereço de célula ou instrução | Removido |
 | Demais runs | Texto fixo | Copiado literalmente, com negrito, itálico e sublinhado |
 
-O layout continua o da v4: capa, contatos, sumário, tabelas nativas, linhas de
-calado, cabeçalho, rodapé e regiões de foto. Só os parágrafos narrativos foram
-trocados. A extração é a da v4. A única mudança é `Capa!C53:C54`, que deixou
-de ter casas decimais fixas.
+A [025](../implementation/025-homologacao-word/spec.md) refaz a capa, os
+contatos, o sumário e a diagramação do corpo conforme a referência. O arquivo
+`scripts/bqs_v5_layout.py` aplica a geometria no gerador da v5. Cada uma das
+quatro tabelas de medição continua editável, com 13 colunas, calados,
+cabeçalhos em dois níveis, água livre e totais. As fotos ficam em pares,
+292 × 219 px nos tanques e 302 × 227 px na amostragem a 96 dpi. Apenas
+cabeçalhos de dados se repetem. As versões anteriores permanecem intactas.
+
+O contrato de extração continua o da v4 com casas livres em `Capa!C53:C54`.
+As calibrações aceitam os códigos explícitos `N/A` e `N/I`. Se o leitor
+converter o resultado textual da fórmula conhecida em data inválida, o motor
+confere a expressão e o endereço da leitura de fechamento no mesmo layout
+antes de restaurar `N/A`. Na ausência de temperatura do tanque de overflow,
+calado da barcaça, lacre ou calibração do termômetro, a revisão exibe um aviso
+e o Word identifica o campo com `Not reported`. O valor zero permanece numérico.
 
 | Valor no Word | Formato |
 | --- | --- |

@@ -97,3 +97,39 @@ describe('BQS v3 congelado com aba Barge de dez tanques', () => {
     expect(result.tables).toEqual({});
   });
 });
+
+describe('BQS v5 · leituras e instrumentos', () => {
+  it('recupera o N/A perdido na leitura da célula de fórmula com formato de data', async () => {
+    const copy = new ExcelJS.Workbook();
+    await copy.xlsx.load(fixture('planilhas/bqs/bqs.real.v4.xlsx') as never);
+    const barge = copy.getWorksheet('Barge')!;
+    const v5 = spec(5);
+    const calibration = () => runExtraction(copy, v5).data.barge_flowmeter_calibration;
+    expect(calibration()).toBe('N/A');
+    barge.getCell('K35').value = 2;
+    expect(calibration()).toBeNull();
+    barge.getCell('K35').value = 0;
+    barge.getCell('D59').value = { formula: 'IF(N($K$31)=0,"N/A","")' };
+    expect(calibration()).toBeNull();
+    barge.getCell('D59').value = null;
+    expect(calibration()).toBeNull();
+  });
+
+  it('preserva os códigos de calibração da fórmula e do inspetor, sem mudar versões antigas', async () => {
+    const copy = new ExcelJS.Workbook();
+    await copy.xlsx.load(fixture('planilhas/bqs/bqs.real.v4.xlsx') as never);
+    const barge = copy.getWorksheet('Barge')!;
+    barge.getCell('D59').value = { formula: 'IF(N($K$35)=0,"N/A","")', result: 'N/A' };
+    barge.getCell('D63').value = ' n/i ';
+    const v5 = spec(5);
+    const result = runExtraction(copy, v5);
+    expect(result.data.barge_flowmeter_calibration).toBe('N/A');
+    expect(result.data.barge_thermometer_calibration).toBe('N/I');
+    expect(result.issues.filter(i => i.field.endsWith('_calibration'))).toEqual([]);
+    expect(runExtraction(copy, v4).data.barge_flowmeter_calibration).toBeNull();
+    barge.getCell('D63').value = '31/02/2026';
+    expect(runExtraction(copy, v5).issues).toContainEqual(expect.objectContaining({
+      field: 'barge_thermometer_calibration', level: 'error', origin: 'extraction',
+    }));
+  });
+});

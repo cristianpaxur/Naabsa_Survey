@@ -28,6 +28,7 @@ import {
   hasDraftSurveyIntermediate,
   isDraftSurveyIntermediateField,
 } from '../draft-survey-intermediate';
+import { bqsCalibrationCode, hasBqsClientModel } from './bqs-model';
 import { resolveFieldValue } from '../resolveFieldValue';
 import { bargeFields, expandedBargeSpec, supportsBqsTenTanks, tenTankLayout, TEN_TANKS } from './bqs-v3-layout';
 import { DRAFT_SURVEY_POSITIONS, draftPosition, partyFigure, vesselFigureNotInformed } from '../draft-survey-operation';
@@ -208,6 +209,28 @@ export function extract(
     if (spec.report_type === 'draft_survey' && vesselFigureNotInformed(name, raw)) {
       data[name] = 'Not informed';
       continue;
+    }
+    if (hasBqsClientModel(spec) && field.type === 'date') {
+      const code = bqsCalibrationCode(name, raw);
+      if (code) {
+        data[name] = code;
+        continue;
+      }
+      // ExcelJS converte o cache textual desta fórmula em Invalid Date por
+      // causa do formato mm-dd-yy. Só recuperamos a fórmula conhecida e a
+      // célula da leitura final do MESMO layout (oito ou dez tanques).
+      if (name === 'barge_flowmeter_calibration' && raw === null && cell.formula) {
+        const reading = activeFields.find(([key]) => key === 'barge_close_flowmeter')?.[1];
+        const formula = cell.formula.replace(/\$/g, '').toUpperCase();
+        if (reading && reading.sheet === field.sheet &&
+            formula === `IF(N(${reading.cell})=0,"N/A","")`) {
+          const source = ws.getCell(reading.cell);
+          if (source.value == null || normalizeWorksheetCell(source) === 0) {
+            data[name] = 'N/A';
+            continue;
+          }
+        }
+      }
     }
     const position = spec.report_type === 'draft_survey' && name === 'berthing_side'
       ? draftPosition(raw) : null;

@@ -1,10 +1,10 @@
-import { createElement } from 'react';
+import { createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { FieldRow } from './FieldRow';
 
 vi.mock('@/lib/actions/review', () => ({ setOverride: vi.fn() }));
-vi.stubGlobal('React', { createElement });
+vi.stubGlobal('React', { createElement, Fragment });
 
 describe('horários na revisão de dados', () => {
   it.each(['00:00', null])('renderiza um controle de hora editável para %s', (value) => {
@@ -35,4 +35,17 @@ it('associa cada entrada à pendência pelo nome e identifica o valor que pode s
   expect(html).toContain('id="field-vessel_name"');
   expect(html).toContain('aria-label="Navio"');
   expect(html).toContain('Restaurar da planilha');
+});
+
+it.each(['N/A', 'N/I'])('exibe a calibração %s preservando a entrada de data', (value) => {
+  const html = renderToStaticMarkup(createElement(FieldRow, {
+    reportId: 'r1', name: 'barge_flowmeter_calibration', value, isOverride: false,
+    def: { type: 'date', label: 'Calibração', cell: 'D59', section: 'Barcaça' },
+    fieldIssues: [], onIssuesUpdated: vi.fn(), onSavingChanged: vi.fn(),
+  }));
+  expect(html).toContain('Planilha · ' + value);
+  const input = html.match(/<input\b[^>]*>/)?.[0] ?? '';
+  expect(input).toContain('type="date"');
+  expect(input).toContain('value=""');
+  expect(input).not.toContain('disabled');
 });

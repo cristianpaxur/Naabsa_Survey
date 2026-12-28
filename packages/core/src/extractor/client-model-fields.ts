@@ -2,13 +2,16 @@
  * Campos que o Word anotado do cliente imprime (Draft Survey, MSC e BQS v5).
  *
  * A revisão e a conferência do Word usam as mesmas condições. Quando uma
- * medição opcional do MSC falta, avisamos e identificamos a ausência no Word.
+ * medição opcional falta, avisamos e identificamos a ausência no Word.
  * Os campos indispensáveis continuam bloqueando a aprovação.
  */
 import type { FieldDef, FieldValue, Issue, ReportSpec } from '../types';
+import { hasBqsClientModel } from './bqs-model';
 import { collectFields } from './extract';
 import { hasDraftSurveyIntermediate } from '../draft-survey-intermediate';
 import { draftPosition, isInnerAnchorage, vesselFigureNotInformed } from '../draft-survey-operation';
+
+export { BQS_CLIENT_MODEL_VERSION, hasBqsClientModel } from './bqs-model';
 
 const DRAFT_READINGS = [
   'fwd_mean',
@@ -142,14 +145,20 @@ const MSC_SLUDGE = [
   'retained_chief',
 ];
 
-/**
- * BQS: o texto do Word anotado do cliente só existe a partir da v5
- * (`templates/bqs.v5.*`). A v3/v4 têm texto próprio e ficam fora da trava.
- */
-export const BQS_CLIENT_MODEL_VERSION = 5;
+// O modelo traz estas informações auxiliares. A ausência deve ser explícita
+// na revisão e na linha correspondente do Word, sem duplicar outra leitura.
+const BQS_OPTIONAL = [
+  'temperature_overflow',
+  'barge_thermometer_calibration',
+  'barge_thermometer_seal',
+  'barge_open_fore',
+  'barge_open_aft',
+  'barge_close_fore',
+  'barge_close_aft',
+];
 
-export function hasBqsClientModel(spec: Pick<ReportSpec, 'report_type' | 'version'>): boolean {
-  return spec.report_type === 'bqs' && spec.version >= BQS_CLIENT_MODEL_VERSION;
+export function bqsUnreported(data: Record<string, FieldValue>): string[] {
+  return BQS_OPTIONAL.filter(name => blank(data[name]));
 }
 
 /** Campos que o Word do BQS v5 sempre imprime (texto do cliente, capa e tabelas). */
@@ -191,7 +200,6 @@ const BQS_ALWAYS = [
   'temperature_storage',
   'temperature_service',
   'temperature_settling',
-  'temperature_overflow',
   'engine_room_temperature',
   'sea_water_temperature',
   'bunker_reference_temperature',
@@ -205,8 +213,6 @@ const BQS_ALWAYS = [
   'barge_flowmeter_calibration',
   'barge_flowmeter_seal',
   'barge_thermometer',
-  'barge_thermometer_seal',
-  'barge_thermometer_calibration',
   'bdn_density_15',
   'bdn_density_20',
   // 5. Fechamento e 6. Final figures.
@@ -226,7 +232,8 @@ const BQS_ALWAYS = [
   'delivery_difference_pct',
   // Linha de calado acima de cada tabela de tanques.
   ...['vessel_open', 'vessel_close', 'barge_open', 'barge_close'].flatMap((phase) =>
-    ['fore', 'aft', 'list', 'trim_corrected'].map((name) => `${phase}_${name}`),
+    (phase.startsWith('barge_') ? ['list', 'trim_corrected'] : ['fore', 'aft', 'list', 'trim_corrected'])
+      .map((name) => `${phase}_${name}`),
   ),
 ];
 
@@ -321,7 +328,8 @@ export function validateClientModelFields(
   const required = new Set(clientModelRequiredFields(data, spec));
   if (!required.size) return [];
   const issues: Issue[] = [];
-  const unreported = spec.report_type === 'msc' ? mscUnreported(data) : [];
+  const unreported = spec.report_type === 'msc' ? mscUnreported(data)
+    : hasBqsClientModel(spec) ? bqsUnreported(data) : [];
   for (const [name, field] of collectFields(spec, variant, data)) {
     if (spec.report_type === 'draft_survey' && required.has(name) && vesselFigureNotInformed(name, data[name])) {
       issues.push({

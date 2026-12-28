@@ -1,11 +1,11 @@
-"""Build BQS v5: the client's annotated Word text inside the approved v4 layout.
+"""Build BQS v5 from the annotated client Word with native v4 tables and photo controls.
 
 The narrative of v2-v4 was rewritten by hand and diverged from the client's
 model. v5 copies every narrative paragraph from the annotated reference, run by
 run: yellow and cyan runs become the listed fields, red notes (cell addresses
 and instructions) are removed, and every other character is kept literally,
 including dot leaders, tabs and line breaks. Bold, italic and underline follow
-the reference runs; fonts and sizes follow the approved v4 layout.
+the reference runs. The cover, contents and narrative follow the BQS example.
 
 Nothing here paraphrases the client. A paragraph whose highlighted runs do not
 match the expected fields, or whose result still contains a cell note or an
@@ -25,6 +25,8 @@ import re
 from zipfile import ZipFile
 
 from lxml import etree as E
+
+from bqs_v5_layout import apply_client_layout
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_SHA256 = '2d847bfea159fe4ea672c57a5e60d2f0d8987c6a126287193ed0557f3d2a9a87'
@@ -438,6 +440,17 @@ def build(source):
         for position, parts in CONTACTS.items():
             write(cells[position], [(t, {'b': b}) for t, b in parts])
 
+        # A missing barge draft has no unit. Keep number and unit together in
+        # the same run so the renderer can replace both with "Not reported".
+        for phase in ('open', 'close'):
+            for side in ('fore', 'aft'):
+                name = f'barge_{phase}_{side}'
+                original = '{' + name + '} m'
+                nodes = [t for t in body.iter(q('t')) if original in (t.text or '')]
+                if len(nodes) != 1:
+                    raise ValueError(f'Expected one barge draft with unit for {name}')
+                nodes[0].text = nodes[0].text.replace(original, '{' + name + '_display}')
+
         leftovers = [
             text_of(p) for p in body.iter(q('p'))
             if re.search(r'Cargo route|Bunkering commenced|final remarks|Attachment references|'
@@ -446,6 +459,7 @@ def build(source):
         if leftovers:
             raise ValueError(f'Paraphrased v4 text left: {leftovers}')
 
+        apply_client_layout(document, model_body, E.fromstring(base.read('word/_rels/document.xml.rels')))
         revised = E.tostring(document, encoding='UTF-8', xml_declaration=True, standalone=True)
         with ZipFile(OUTPUT, 'w') as output:
             for info in base.infolist():

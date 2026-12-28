@@ -13,6 +13,7 @@ import {
 export { BQS_PHOTO_SLOTS, type BqsPhotoSlot } from './bqsPhotoRegions';
 import {
   BQS_TEN_TANKS,
+  bqsUnreported,
   coerceField,
   normalizeRowLabel,
   normalizeWorksheetCell,
@@ -506,7 +507,17 @@ export async function renderBqs(input: DocxInputBqs, template: Buffer): Promise<
       values.cover_logbook_percent = (percent > 0 ? '+' : '') + display + '%';
     }
   }
-  if (version >= 5) Object.assign(values, bqsModelValues(input));
+  if (version >= 5) {
+    Object.assign(values, bqsModelValues(input));
+    const unreported = bqsUnreported(input.data);
+    for (const name of unreported) values[name] = 'Not reported';
+    for (const phase of ['open', 'close']) {
+      for (const side of ['fore', 'aft']) {
+        const name = `barge_${phase}_${side}`;
+        values[`${name}_display`] = unreported.includes(name) ? values[name] : `${values[name]} m`;
+      }
+    }
+  }
   if (version >= 4) {
     for (const phase of BARGE_PHASES) {
       if (typeof input.data[`barge_${phase}_declared_air`] !== 'number') {
@@ -577,22 +588,27 @@ export async function renderBqs(input: DocxInputBqs, template: Buffer): Promise<
     's8_2',
   ])
     values[`toc_${id}`] = input.tocPages?.[`bqs_${id}`] ?? DASH;
+  // Match the 5.66 × 4.25 in client photograph. Older versions retain
+  // their own geometry. The v5 photo stays inside the frame even in portrait.
+  const coverSize = version >= 5 ? [544, 408] as const
+    : version === 1 ? [640, 385] as const : [540, 330] as const;
   const images = new Map<string, { buffer: Buffer; size: [number, number] }>();
   for (const slot of BQS_PHOTO_SLOTS) {
     const photos = input.photos[slot] ?? [];
     if (slot === 'cover' && photos.length > 1)
       throw new Error('BQS: capa aceita uma foto.');
+    const [width, height] = slot === 'cover' ? coverSize
+      : version < 5 ? [325, 245] as const
+      : slot === 'sampling' ? [302, 227] as const : [292, 219] as const;
     const prepared = await Promise.all(
       photos.map(async (buffer, i) => {
         const { default: sharp } = await import('sharp');
-        const png = await sharp(buffer).rotate().png().toBuffer();
-        const meta = await sharp(png).metadata();
-        if (!meta.width || !meta.height)
-          throw new Error(`BQS: foto inválida em ${slot}.`);
-        const scale = Math.min(
-          (slot === 'cover' ? (version === 1 ? 640 : 540) : 325) / meta.width,
-          (slot === 'cover' ? (version === 1 ? 385 : 330) : 245) / meta.height,
-        );
+        const source = sharp(buffer).rotate();
+        if (version >= 5) source.resize({
+          width: width * 2, height: height * 2, fit: 'inside', withoutEnlargement: true,
+        });
+        const { data: png, info: meta } = await source.png().toBuffer({ resolveWithObject: true });
+        const scale = Math.min(width / meta.width, height / meta.height);
         const key = `${slot}_${i}`;
         images.set(key, {
           buffer: png,

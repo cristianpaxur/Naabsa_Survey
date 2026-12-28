@@ -504,14 +504,11 @@ describe('BQS v5 — trava com a planilha real', () => {
     ]);
   });
 
-  it('a amostra sem cliente, operador e calibrações para na revisão e na trava', { timeout: 60_000 }, async () => {
+  it('a amostra preserva N/A e sinaliza instrumentos em branco, mas sem cliente e operador para na revisão e na trava', { timeout: 60_000 }, async () => {
     const { data, build, blocking } = await report('bqs', null);
     expect(blocking(data).map((issue) => issue.field)).toEqual([
-      'barge_flowmeter_calibration',
       'client',
       'operator',
-      'barge_thermometer_calibration',
-      'barge_thermometer_seal',
     ]);
     expect(blocking(data).find((issue) => issue.field === 'client')!.message).toContain('Capa!C59');
     const { docx, conditions } = await build(data);
@@ -525,8 +522,9 @@ describe('BQS v5 — trava com a planilha real', () => {
     expect(error).toBeInstanceOf(ClientModelGateError);
     expect((error as ClientModelGateError).defects.missingText).toEqual([]);
     expect((error as Error).message).toContain('Messrs. —');
-    expect((error as Error).message).toContain('Calibration date…: —');
-    expect((error as Error).message).toContain('Number – — / Calibration – —');
+    const text = documentParagraphs(docx).map(p => p.text).join('\n');
+    expect(text).toMatch(/Calibration date[.…]+: N\/A/);
+    expect(text).toContain('Number – Not reported / Calibration – Not reported');
   });
 
   it.each([

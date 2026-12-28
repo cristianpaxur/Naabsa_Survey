@@ -9,6 +9,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import PizZip from 'pizzip';
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import type { FieldValue } from '@naabsa/core';
 import {
@@ -192,6 +193,67 @@ function input(data: Record<string, FieldValue> = {}): DocxInputBqs {
 }
 
 describe('BQS v5 — texto do Word anotado do cliente', () => {
+  it('mantém capa, recuos, fonte e as quatro grades editáveis do exemplo do BQS', async () => {
+    const docx = new PizZip(await buildReportDocxBqs(input()));
+    const xml = docx.file('word/document.xml')!.asText();
+    const all = xml.match(/<w:p\b[^>]*>.*?<\/w:p>/gs) ?? [];
+    const paragraph = (label: string) => all.find(p => p.includes(label)) ?? '';
+    expect(paragraph('>Bunker Quantity Survey</w:t>')).toContain('<w:sz w:val="56"');
+    expect(paragraph('>“MV ')).toContain('<w:sz w:val="44"');
+    expect(paragraph('PERSON / COMPANIES CONTACTED')).not.toContain('DEEAF6');
+    expect(paragraph('>Contents</w:t>')).toContain('<w:jc w:val="center"');
+    expect(paragraph('w:anchor="bqs_s1"')).toContain('<w:ind w:left="340"');
+    expect(paragraph('w:anchor="bqs_s4_1"')).toContain('<w:ind w:left="1050"');
+    expect(paragraph('w:name="bqs_s1"')).toContain('w:ascii="Tahoma"');
+    expect(paragraph('Bunker Quantity Survey Report issued')).toContain('<w:keepNext');
+    expect(paragraph('Bunker Delivery Note')).toContain('<w:keepNext');
+    for (const anchor of ['bqs_s4_2', 'bqs_s4_6']) {
+      const heading = paragraph(`w:name="${anchor}"`);
+      expect(heading).toContain('<w:vertAlign w:val="superscript"');
+      expect(heading.replace(/<[^>]+>/g, '')).toContain('Gross volume - m3');
+    }
+    expect(xml).not.toContain('Vessel photograph');
+    const tanks = (xml.match(/<w:tbl\b[^>]*>.*?<\/w:tbl>/gs) ?? [])
+      .filter(table => table.includes('Draft Fore:'));
+    expect(tanks).toHaveLength(4);
+    for (const table of tanks) {
+      expect(table.match(/<w:gridCol\b/g)).toHaveLength(13);
+      expect(table.match(/<w:tblHeader\b/g)).toHaveLength(3);
+      expect(table).toContain('Trim Correction Applied:');
+      expect(table).toContain('Free Water');
+      expect(table).toContain('METRIC TONS');
+      expect(table).toContain('TOTAL');
+      for (const row of table.match(/<w:tr\b[^>]*>.*?<\/w:tr>/gs) ?? []) {
+        const width = [...row.matchAll(/<w:tcW\b[^>]*w:w="(\d+)"/g)]
+          .reduce((sum, m) => sum + Number(m[1]), 0);
+        expect(width).toBe(10260);
+      }
+    }
+  });
+
+  it('usa a medida da capa e dos pares de fotos do cliente sem esticar o retrato', async () => {
+    const photo = await sharp({
+      create: { width: 1200, height: 900, channels: 3, background: '#245865' },
+    }).jpeg().toBuffer();
+    const portrait = await sharp(photo).rotate(90).jpeg().toBuffer();
+    const docx = new PizZip(await buildReportDocxBqs({
+      ...input(), photos: { cover: [photo], vessel_tanks: [photo, photo, portrait], sampling: [photo] },
+    }));
+    const xml = docx.file('word/document.xml')!.asText();
+    const dimensions = [...xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g)]
+      .map(([, width, height]) => [Number(width) / 9525, Number(height) / 9525]);
+    expect(dimensions.slice(0, 3)).toEqual([[544, 408], [292, 219], [292, 219]]);
+    const [width, height] = dimensions[3]!;
+    expect(height).toBe(219);
+    expect(Math.abs(width! - 219 * 3 / 4)).toBeLessThan(1);
+    expect(dimensions[4]).toEqual([302, 227]);
+    const gallery = xml.slice(xml.indexOf('w:name="bqs_s7"'), xml.indexOf('w:name="bqs_s8"'));
+    expect(gallery.match(/<w:drawing>/g)).toHaveLength(4);
+    expect(gallery).not.toContain('<w:tblHeader');
+    expect(xml).toContain('<w:tblW w:w="8760" w:type="dxa"');
+    expect(xml).toContain('<w:tblW w:w="9060" w:type="dxa"');
+  });
+
   it('o template contém cada parágrafo do modelo, literal e na ordem', async () => {
     const model = await modelText();
     expect(model.source_sha256).toBe(
@@ -279,6 +341,20 @@ describe('BQS v5 — texto do Word anotado do cliente', () => {
       'Barge declared delivered',
     ])
       expect(text).not.toContain(invented);
+  });
+
+  it('indica ausências da barcaça sem inventar uma medida e mantém os zeros e códigos explícitos', async () => {
+    const text = paragraphs(await buildReportDocxBqs(input({
+      barge_close_fore: null, barge_close_aft: 0, temperature_overflow: null,
+      barge_flowmeter_calibration: 'N/A', barge_thermometer_calibration: 'N/I',
+      barge_thermometer_seal: null, barge_close_flowmeter: 0,
+    }))).join('\n');
+    expect(text).toContain('Overflow tank – Not reported');
+    expect(text).toMatch(/Draft Fore:\s+Not reported\s+Draft Aft:\s+0\.00 m/);
+    expect(text).toContain('Number – Not reported / Calibration – N/I');
+    expect(text).toMatch(/Calibration date.*: N\/A/);
+    expect(text).toMatch(/Flowmeter readings.*: 0\.00/);
+    expect(text).not.toContain('Not reported m');
   });
 
   it('descarga usa "loaded in" e o nome com "MV" na planilha não duplica', async () => {
