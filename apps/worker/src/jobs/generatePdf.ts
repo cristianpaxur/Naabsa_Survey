@@ -41,6 +41,7 @@ import { draftSurveyModelConditions } from '../lib/buildDocxFromTemplate';
 import type { DocxInputMsc } from '../lib/buildDocxMsc';
 import {
   BQS_PHOTO_SLOTS,
+  bqsTemplateForSource,
   auditBqsCalculations,
   getBqsBlockingIssues,
   isBqsTemplateVersion,
@@ -318,7 +319,7 @@ export async function buildWorkingDocx(
   }
   const numberFormats: NumberFormatMap = {};
   const formatFields = collectFields(
-    spec, variant, spec.source.legacy_layout ? data : undefined,
+    spec, variant, spec.report_type === 'bqs' || spec.source.legacy_layout ? data : undefined,
   );
   for (const [name, def] of formatFields) {
     const decimals = resolveDisplayDecimals(
@@ -356,8 +357,9 @@ export async function buildWorkingDocx(
         `BQS: revise os campos: ${issues.map((issue) => issue.field).join(', ')}.`,
       );
     const photos = await assignedPhotos(svc, reportId, BQS_PHOTO_SLOTS);
+    const templateVersion = bqsTemplateForSource(spec.version, data);
     const base: DocxInputBqs = {
-      templateVersion: spec.version,
+      templateVersion,
       data,
       tables,
       numberFormats,
@@ -371,7 +373,7 @@ export async function buildWorkingDocx(
       docx: await buildPaginatedDocxBqs(base),
       data,
       variant: null,
-      templateVersion: spec.version,
+      templateVersion,
       modelConditions: bqsClientModelConditions(data),
     };
   }

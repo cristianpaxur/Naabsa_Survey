@@ -62,6 +62,8 @@ inclui as linhas 53–77 nos três totais `Vessel!H78`, `K78` e `L78`.
 Reproduza a spec e o Word com `scripts/build_bqs_spec_v4.py` e
 `scripts/build_bqs_template_v4.py`. A migração `0033` cadastra a spec v4.
 
+Desde a implementação 024, relatórios congelados no contrato v3 também reconhecem a aba expandida pelos rótulos em B35, F30 e F49. Nesse caso, usam as coordenadas acima e o Word v4 para preencher as quatro declarações e diferenças. Os modelos originais v3 e v4 diferem apenas nesses quatro campos do corpo. As versões de relatório e os documentos salvos permanecem intactos. A planilha original de oito tanques continua a usar o Word v3.
+
 ## BQS v3 de 01/12/2026
 
 O arquivo **Bunker Qauntiy Survey - Atualizado.xlsx** tem SHA-256

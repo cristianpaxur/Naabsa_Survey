@@ -86,12 +86,13 @@ export async function buildWordDraft(row: DraftSource): Promise<{
         acting: { intermediate: acting('int_figures_acting_as'), final: acting('fin_figures_acting_as') },
       }, await template('draft_survey.clean.docx'));
     } else if (spec.report_type === 'bqs' && workbook) {
-      const { renderBqs, bqsTemplateName, isBqsTemplateVersion, readBqsTimeLog } = await import('@naabsa/report-docx/bqs');
+      const { renderBqs, bqsTemplateForSource, bqsTemplateName, isBqsTemplateVersion, readBqsTimeLog } = await import('@naabsa/report-docx/bqs');
       if (!isBqsTemplateVersion(spec.version)) throw new Error('Modelo BQS incompatível.');
+      const templateVersion = bqsTemplateForSource(spec.version, data);
       body = await renderBqs({
-        templateVersion: spec.version, data, numberFormats, photos: {}, tables,
+        templateVersion, data, numberFormats, photos: {}, tables,
         timeLogRows: readBqsTimeLog(workbook, data),
-      }, await template(bqsTemplateName(spec.version)));
+      }, await template(bqsTemplateName(templateVersion)));
     } else {
       throw new Error('Versão ou planilha incompatível.');
     }

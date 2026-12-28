@@ -23,7 +23,7 @@ beforeAll(async () => {
 });
 
 describe('BQS v3 congelado com aba Barge de dez tanques', () => {
-  it('lê todos os campos comuns e as duas tabelas nas coordenadas da v4 sem mudar a versão do Word', () => {
+  it('lê todos os campos comuns e as duas tabelas nas coordenadas da v4 sem mudar a versão do relatório', () => {
     const expanded = runExtraction(wb, v4);
     const result = runExtraction(wb, v3);
     expect(result.tables.barge_open).toHaveLength(10);
@@ -32,7 +32,7 @@ describe('BQS v3 congelado com aba Barge de dez tanques', () => {
     const fields = new Map(
       collectFields(v3, null, resolveReportData(v3, null, result.data)),
     );
-    for (const field of Object.keys(v3.source.common.fields)) {
+    for (const field of Object.keys(v4.source.common.fields)) {
       expect(fields.get(field)?.cell, field).toBe(
         v4.source.common.fields[field]?.cell,
       );
@@ -41,7 +41,10 @@ describe('BQS v3 congelado com aba Barge de dez tanques', () => {
         expanded.numberFormats[field],
       );
     }
-    expect(result.data).not.toHaveProperty('barge_open_declared_air');
+    expect(result.data.barge_open_declared_air).toBe(0);
+    expect(result.data.barge_close_declared_air).toBe(0);
+    expect(result.data.barge_open_difference_air).toBeCloseTo(2917.968, 3);
+    expect(result.data.barge_close_difference_air).toBeCloseTo(2419.093, 3);
     expect(v3).toEqual(spec(3));
   });
 
@@ -57,6 +60,7 @@ describe('BQS v3 congelado com aba Barge de dez tanques', () => {
     const correct = runExtraction(wb, v4);
     expect(source.bdn_density_15).toBe(correct.data.bdn_density_15);
     expect(source.barge_close_air).toBe(correct.data.barge_close_air);
+    expect(source.barge_open_declared_air).toBe(0);
     expect(source.captain).toBe('Operador');
     const data = resolveReportData(v3, null, source, {
       barge_thermometer_seal: 'MANUAL',

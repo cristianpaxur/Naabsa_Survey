@@ -12,6 +12,7 @@ import {
 } from './bqsPhotoRegions';
 export { BQS_PHOTO_SLOTS, type BqsPhotoSlot } from './bqsPhotoRegions';
 import {
+  BQS_TEN_TANKS,
   coerceField,
   normalizeRowLabel,
   normalizeWorksheetCell,
@@ -40,6 +41,12 @@ export function isBqsTemplateVersion(
 
 export const bqsTemplateName = (version: BqsTemplateVersion = 1) =>
   version === 1 ? 'bqs.clean.docx' : `bqs.v${version}.clean.docx`;
+
+// O mesmo Word com quatro traços das declarações substituídos por campos.
+// Somente uma planilha de dez tanques reconhecida disponibiliza essas fontes na v3.
+export function bqsTemplateForSource(version: BqsTemplateVersion, data: Record<string, FieldValue>): BqsTemplateVersion {
+  return version === 3 && data[BQS_TEN_TANKS] === true ? 4 : version;
+}
 
 export interface DocxInputBqs {
   templateVersion?: BqsTemplateVersion;

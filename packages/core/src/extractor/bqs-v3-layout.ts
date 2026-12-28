@@ -1,4 +1,4 @@
-import type { FieldValue, ReportSpec } from '../types';
+import type { FieldDef, FieldValue, ReportSpec } from '../types';
 
 // A v3 tem o mesmo texto de Word para ambas as planilhas. A segunda planilha
 // deslocou as fontes de oito para dez tanques (contrato da migração 0033).
@@ -27,7 +27,36 @@ const sources: Record<string, [string, string]> = {
   barge_thermometer_seal: ['D56', 'D64'],
 };
 export const TEN_TANKS = '__bqs_ten_tanks';
-export const bargeFields = Object.keys(sources);
+const quantity = (cell: string, label: string): FieldDef => ({
+  sheet: 'Barge',
+  cell,
+  type: 'number',
+  label,
+  decimals: 3,
+  section: 'Quantidades e densidades',
+});
+const declarations = {
+  barge_open_declared_air: quantity(
+    'M32',
+    'Abertura declarada pelo inspetor da barcaça (mt)',
+  ),
+  barge_open_difference_air: quantity(
+    'M33',
+    'Abertura medida menos declarada da barcaça (mt)',
+  ),
+  barge_close_declared_air: quantity(
+    'M51',
+    'Fechamento declarado pelo inspetor da barcaça (mt)',
+  ),
+  barge_close_difference_air: quantity(
+    'M52',
+    'Fechamento medido menos declarado da barcaça (mt)',
+  ),
+};
+export const bargeFields = [
+  ...Object.keys(sources),
+  ...Object.keys(declarations),
+];
 
 export function supportsBqsTenTanks(spec: ReportSpec): boolean {
   if (
@@ -38,7 +67,7 @@ export function supportsBqsTenTanks(spec: ReportSpec): boolean {
     return false;
   const { common, tables } = spec.source;
   return (
-    bargeFields.every((name) => {
+    Object.keys(sources).every((name) => {
       const def = common.fields[name];
       return (
         def?.sheet === 'Barge' &&
@@ -78,7 +107,10 @@ export function tenTankLayout(
 
 export function expandedBargeSpec(spec: ReportSpec): ReportSpec {
   if (!supportsBqsTenTanks(spec)) return spec;
-  const fields = { ...spec.source.common.fields };
+  const fields: Record<string, FieldDef> = {
+    ...spec.source.common.fields,
+    ...declarations,
+  };
   for (const [name, [, cell]] of Object.entries(sources))
     fields[name] = { ...fields[name]!, cell };
   const tables = spec.source.tables!.map((table) => {

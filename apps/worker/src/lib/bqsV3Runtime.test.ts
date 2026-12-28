@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { runExtraction, validateSpec, type ReportSpec } from '@naabsa/core';
 import {
   auditBqsCalculations,
+  bqsTemplateForSource,
   buildReportDocxBqs,
   readBqsTimeLog,
   type DocxInputBqs,
@@ -201,6 +202,13 @@ beforeAll(async () => {
 });
 
 describe('BQS v3 — planilha e relatório de dezembro', () => {
+  it('mantém o Word de oito tanques na v3 sem o marcador de dez tanques', () => {
+    const result = runExtraction(workbook, spec);
+    expect(bqsTemplateForSource(3, result.data)).toBe(3);
+    expect(result.data).not.toHaveProperty('barge_open_declared_air');
+    expect(result.tables.barge_open).toHaveLength(8);
+    expect(result.tables.barge_close).toHaveLength(8);
+  });
   it('extrai campos realocados, mantém os totais distintos e lê o Time Log que cruza a meia-noite', () => {
     const extracted = runExtraction(workbook, spec);
     expect(extracted.issues).toEqual([]);

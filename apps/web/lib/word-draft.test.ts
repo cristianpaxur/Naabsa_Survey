@@ -40,6 +40,13 @@ describe('Word para revisão sem depender de fila, Collabora ou LibreOffice', ()
     expect(body).toContain('RASCUNHO');
     expect(body).toContain('Conferência');
     expect(body).toContain(title);
+    if (type === 'bqs' && version === 'v3') {
+      const text = body.replace(/<[^>]+>/g, '');
+      expect(text).toMatch(/Barge inspector opening figures \(mt\):\s*0\.000/);
+      expect(text).toMatch(/Barge inspector closing figures \(mt\):\s*0\.000/);
+      expect(text).toMatch(/Opening difference \(mt\):\s*2,917\.968/);
+      expect(text).toMatch(/Closing difference \(mt\):\s*2,419\.093/);
+    }
     expect(body).not.toContain('Alerta IA antigo');
     expect(body).not.toContain('[object Object]');
     expect(body.replace(/<[^>]+>/g, '')).toMatch(/Review &amp; Test/i);
