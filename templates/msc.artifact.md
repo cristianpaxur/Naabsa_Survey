@@ -53,7 +53,10 @@ block185 has six (rId24–29); Survey attendance blocks187–191 has twelve
 (rId30–41); ECR block194 has four (rId42–45). These all use the larger
 2880000 by 2160000 EMU frame. Each source figure is wp:inline, ordered
 left to right in its paragraph. Clone original paragraph/run/drawing patterns
-for additional pairs; do not replace the gallery design with a table.
+for additional pairs. Keep the original paragraph structure. In 025 the
+photo headings also use keepNext with a full gallery. A shorter Time Log can
+otherwise separate even a complete eight-photo Vessel section from its title.
+The full gallery retains the original spacer, bound to the next paragraph.
 
 Slot contract: `{field}` text lives in the original w:t nodes. When the source
 value crosses runs, `{field:offset:length}` and final `{field:offset:}` retain

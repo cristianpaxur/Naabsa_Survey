@@ -888,22 +888,29 @@ async function fillImages(
           !all(node, 'w:sectPr').length
         )
           remove(node);
-      if (photos.length) {
-        property(doc, start, 'w:pPr', 'w:keepNext');
-        if (slot === 'vessel') {
-          const reportHeading = ancestor(bookmark(doc, 's5'), 'w:p');
-          for (let node = reportHeading.nextSibling; node && node !== start; ) {
-            const next = node.nextSibling;
-            if (
-              node.nodeName === 'w:p' &&
-              !(node.textContent ?? '').trim() &&
-              !all(node, 'w:drawing').length &&
-              !all(node, 'w:sectPr').length
-            )
-              remove(node);
-            node = next;
+    }
+
+    // Even a full set of 30 photos can start on a different page when the
+    // Time Log or history is shorter. Never leave a heading behind without
+    // its first image. Preserve the original spacer in a full gallery.
+    if (photos.length) {
+      property(doc, start, 'w:pPr', 'w:keepNext');
+      if (slot === 'vessel') {
+        const reportHeading = ancestor(bookmark(doc, 's5'), 'w:p');
+        property(doc, reportHeading, 'w:pPr', 'w:keepNext');
+        for (let node = reportHeading.nextSibling; node && node !== start; ) {
+          const next = node.nextSibling;
+          if (
+            node.nodeName === 'w:p' &&
+            !(node.textContent ?? '').trim() &&
+            !all(node, 'w:drawing').length &&
+            !all(node, 'w:sectPr').length
+          ) {
+            if (photos.length === drawings.length)
+              property(doc, node, 'w:pPr', 'w:keepNext');
+            else remove(node);
           }
-          property(doc, reportHeading, 'w:pPr', 'w:keepNext');
+          node = next;
         }
       }
     }

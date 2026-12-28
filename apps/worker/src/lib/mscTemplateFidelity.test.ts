@@ -394,7 +394,7 @@ describe('MSC — fidelity to the revised Word template', () => {
     }
   });
 
-  it('preserves every source body heading paragraph property for a complete gallery, including the original pagination rules', async () => {
+  it('keeps all source heading properties except binding each photo heading to its full gallery', async () => {
     const templateXml = new PizZip(await readFile(templatePath))
       .file('word/document.xml')!
       .asText();
@@ -420,8 +420,11 @@ describe('MSC — fidelity to the revised Word template', () => {
     );
     expect(Object.keys(outputHeadings)).toEqual(Object.keys(sourceHeadings));
     for (const [name, source] of Object.entries(sourceHeadings)) {
+      const actual = properties(outputHeadings[name]!, 'pPr');
+      const isGallery = /^s5(?:_[1-4])?$/.test(name);
+      if (isGallery) expect(actual, name).toContain('<w:keepNext/>');
       expect(
-        properties(outputHeadings[name]!, 'pPr'),
+        isGallery ? actual.replace('<w:keepNext/>', '') : actual,
         `${name}: original heading layout and pagination`,
       ).toBe(properties(source, 'pPr'));
     }
