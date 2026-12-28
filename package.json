@@ -14,6 +14,7 @@
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r --if-present run typecheck",
     "test": "pnpm -r --if-present run test",
+    "test:flow": "node scripts/verify-report-flow.mjs",
     "test:golden": "vitest run --config vitest.config.mts",
     "build": "pnpm -r --if-present run build",
     "dev": "pnpm -r --if-present --parallel run dev",
