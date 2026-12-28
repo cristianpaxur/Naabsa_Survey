@@ -29,6 +29,7 @@ import {
   isDraftSurveyIntermediateField,
 } from '../draft-survey-intermediate';
 import { resolveFieldValue } from '../resolveFieldValue';
+import { bargeFields, expandedBargeSpec, supportsBqsTenTanks, tenTankLayout, TEN_TANKS } from './bqs-v3-layout';
 import { DRAFT_SURVEY_POSITIONS, draftPosition, partyFigure, vesselFigureNotInformed } from '../draft-survey-operation';
 import {
   coerceField,
@@ -95,6 +96,23 @@ export function extract(
     return { data, numberFormats, tables: {}, issues };
   }
 
+  if (supportsBqsTenTanks(spec)) {
+    const barge = workbook.getWorksheet('Barge');
+    if (barge) {
+      const layout = tenTankLayout(cell => normalizeWorksheetCell(barge.getCell(cell)));
+      if (layout === 'ambiguous') {
+        issues.push({
+          field: '__fingerprint__', cell: 'B35', level: 'error', origin: 'extraction',
+          message: 'Confira a aba Barge. Para dez tanques, são necessários AFTER RECEIVING em B35 e Total em F30 e F49.',
+        });
+        return { data, numberFormats, tables: {}, issues };
+      }
+      if (layout === 'expanded') {
+        spec = expandedBargeSpec(spec);
+        data[TEN_TANKS] = true;
+      }
+    }
+  }
   const legacyLayout = spec.source.legacy_layout?.fingerprints.every(
     (fingerprint) => matchesSheetLabel(workbook, spec, fingerprint),
   ) ?? false;
@@ -350,7 +368,7 @@ export function needsReportSourceRecovery(
 ): boolean {
   if (spec.report_type === 'msc') return possibleLegacyLightShip(extracted.light_ship);
   if (spec.report_type === 'bqs')
-    return (
+    return (supportsBqsTenTanks(spec) && !extracted[TEN_TANKS]) || (
       typeof extracted[BQS_VESSEL_CLOSE_VAC] === 'number' &&
       hasBqsVesselCloseVacSource(spec)
     );
@@ -374,7 +392,16 @@ export function recoverReportSourceData(
   extracted: Record<string, FieldValue>,
 ): Record<string, FieldValue> {
   if (spec.report_type === 'msc') return recoverMscLightShip(workbook, spec, extracted);
-  if (spec.report_type === 'bqs') return recoverBqsVesselCloseVac(workbook, spec, extracted);
+  if (spec.report_type === 'bqs') {
+    const recovered = recoverBqsVesselCloseVac(workbook, spec, extracted);
+    if (!supportsBqsTenTanks(spec) || extracted[TEN_TANKS] === true) return recovered;
+    const current = extract(workbook, spec, variant);
+    if (current.data[TEN_TANKS] !== true || !current.tables.barge_close) return recovered;
+    // Só as fontes deslocadas. As correções do usuário são aplicadas depois.
+    const data = { ...recovered, [TEN_TANKS]: true } as Record<string, FieldValue>;
+    for (const name of bargeFields) data[name] = current.data[name] ?? null;
+    return data;
+  }
   if (spec.report_type !== 'draft_survey') return extracted;
   const data = { ...extracted };
   if (!Object.hasOwn(data, DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD)) {
@@ -548,6 +575,7 @@ export function collectFields(
   variant: string | null,
   data?: Record<string, FieldValue>,
 ): [string, FieldDef][] {
+  if (data?.[TEN_TANKS] === true) spec = expandedBargeSpec(spec);
   const entries = configuredFields(spec, variant, data?.[LEGACY_LAYOUT_FIELD] === true);
   return spec.report_type === 'draft_survey' && data && !hasDraftSurveyIntermediate(data)
     ? entries.filter(([name]) => !isDraftSurveyIntermediateField(name))
@@ -568,6 +596,7 @@ export function resolveReportData(
   if (spec.source.legacy_layout && extracted[LEGACY_LAYOUT_FIELD] === true) {
     data[LEGACY_LAYOUT_FIELD] = true;
   }
+  if (extracted[TEN_TANKS] === true && supportsBqsTenTanks(spec)) data[TEN_TANKS] = true;
   if (draftSurveyIntermediateCargoSource(spec)) {
     data[DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD] = draftSurveyIntermediateCargo(extracted);
   }

@@ -9,6 +9,7 @@
  * Datas posteriores a hoje, ordem da cronologia e dígito do IMO ficam em
  * `deterministic-checks.ts` (substituem o julgamento da IA nesses pontos).
  */
+import { isPriorBargeCell } from './bqs-v3-layout';
 import type {
   ReportSpec,
   Issue,
@@ -45,6 +46,7 @@ export function reviewIssues(
   const extraction: Issue[] = [];
   const active = new Map(collectFields(spec, variant, data));
   for (const issue of pendingExtractionIssues(persisted, overrides)) {
+    if (spec.report_type === 'bqs' && spec.version === 3 && isPriorBargeCell(data, issue.field, issue.cell)) continue;
     if (spec.report_type === 'bqs' || issue.level === 'warning' ||
         ['__variant__', '__sheet__', '__fingerprint__'].includes(issue.field)) {
       extraction.push(issue);
