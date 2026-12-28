@@ -26,4 +26,4 @@
 
 - [x] Mapear as novas células das seções 3.5 a 3.7 e incluir Pumping rate no Word.
 - [x] Validar a migração 0031 e conferir as três seções no PDF gerado em LibreOffice com um XLSX de teste.
-- [ ] Conferir o XLSX revisado do cliente e ativar o mapeamento no ambiente de produção.
+- [x] Conferir a ativação da 0031 e a correção de origens da 0035 já aplicada em produção. O teste dos dois layouts e a conferência da XLSM estão em [validation.md](validation.md).
