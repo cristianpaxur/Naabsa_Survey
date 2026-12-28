@@ -8,7 +8,7 @@ Execução local em 28/12/2026, baseada em `01151c2`. Os dados do usuário e os 
 | --- | --- |
 | Instalação, lint, tipos, compilação | `pnpm install --frozen-lockfile --prefer-offline`, `pnpm lint`, `pnpm typecheck` e `pnpm build` passaram. |
 | Contratos e arquivos de referência | `pnpm check:specs` consistente e oito testes em `pnpm test:golden` passaram. As duas linhas alteradas no texto de referência do Draft foram revisadas individualmente. |
-| Suíte geral | `pnpm test` com foto HEIC real passou nos 1.103 testes. Foram 324 do motor, 39 do banco, 323 do web e 417 do worker. Os seis testes opcionais do LibreOffice passaram à parte. Com os oito testes de referência, o total foi de 1.117. |
+| Suíte geral | `pnpm test` com foto HEIC real passou nos 1.109 testes. Foram 324 do motor, 39 do banco, 323 do web e 423 do worker. Os seis testes opcionais do LibreOffice passaram à parte. Com os oito testes de referência, o total foi de 1.123. |
 | Conversão local | Seis testes com LibreOffice real passaram. Incluem contatos longos, fotos, sumário, quebras de página e conversão após indisponibilidade remota. |
 | Fila e editor indisponíveis | Botão de download e descrição do rascunho em 1280 × 720 e 1490 × 950, edição manual em sequência, zero, rejeição de planilha inválida sem perda de correções, download de rascunho na revisão e nas fotos, Word salvo, bloqueio de edição concorrente, nova versão e acesso à anterior, download após aprovação e retenção. |
 | XLSM de teste | 82 campos e tabelas preservados na cópia sem VBA, 11 avisos e nenhum erro impeditivo. O Word tem 63 componentes internos idênticos em duas execuções. A comparação das quatro páginas renderizadas do PDF foi idêntica pixel a pixel. A planilha original ficou intacta. |
@@ -20,6 +20,22 @@ Execução local em 28/12/2026, baseada em `01151c2`. Os dados do usuário e os 
 Durante uma execução simultânea à compilação, sete testes de montagem MSC excederam o limite de cinco segundos. A suíte do worker passou a executar no máximo quatro arquivos de teste por vez. Os prazos e as asserções foram preservados. A repetição da suíte completa passou. Após o último ajuste na apresentação do botão, a suíte web, o build e os testes de navegador foram executados novamente.
 
 As medidas de comparação da MSC dizem respeito ao conteúdo. Metadados de empacotamento ZIP e horários do conversor podem alterar os bytes entre emissões independentes.
+
+## Conferência dos Word de referência (T-009)
+
+A comparação usou cópias abertas em modo de leitura no Microsoft Word 16 e os PDFs do LibreOffice. Os três originais conferem com os hashes dos modelos de texto. Os casos representam navios, operações e quantidades de fotos diferentes. O aceite de texto cobre os parágrafos fixos e a ordem segundo as condições do caso. A revisão visual verifica a apresentação separadamente.
+
+| Modelo | Resultado e limites |
+| --- | --- |
+| MSC | O Word do exemplo anotado tem nove páginas. O teste sem fotos tem quatro. A tabulação nativa substitui os pontos digitados no sumário. Os 17 itens do caso de teste e das cinco variações com fotos, contatos ou eventos longos ficaram em uma linha cada e apontaram para as seções corretas no Word. A integração nativa confere também cada linha no PDF. |
+| Draft Survey | O exemplo concentra as fotos no fim. A numeração do próprio exemplo diverge entre sumário e corpo. A aplicação mantém a decisão registrada na 023 de exibir as fotos em cada fase. As versões de duas e três fases têm 17 e 24 itens de sumário. O gerador de template exclui a foto do navio e duas imagens das planilhas de origem, além dos três vínculos internos. O logo dos cabeçalhos permanece. |
+| BQS | A planilha expandida de teste passou pela v3 e pela v5. A redação da v3 e da v4 difere do exemplo. A v5 passou na validação textual e continua sujeita à homologação da 019. Os dois arquivos têm 21 itens de sumário cada. O BQS anterior ocupou seis páginas no Word e cinco no PDF da aplicação. O sumário reflete a paginação de cada programa. |
+
+Nos cinco casos, os 100 itens de sumário apontaram para a página correta em cada programa. Nos dois casos de Draft Survey, as 11 páginas da nova emissão coincidiram pixel a pixel a 120 dpi com as versões dos mesmos casos em que a capa anterior apareceu corretamente sem foto. A comparação entre versões valida a preservação visual da correção, não a aprovação pelo cliente.
+
+Para reproduzir a comparação, use as cópias salvas pelo teste de fluxo. Exporte cada DOCX em modo de leitura no Word e confira, no Word e no PDF do sistema, a linha e a página de destino de cada seção. A diferença de programa pode mudar a paginação mesmo com o mesmo conteúdo. Não use os DOCX anotados como PDFs de referência de outro navio.
+
+O teste da capa sem foto revelou que o antigo PNG tinha o conteúdo comprimido inválido. A mesma imagem podia aparecer vazia ou colorida na conversão. A verificação agora decodifica todos os pixels de preenchimento e confirma transparência. Uma imagem atribuída e ilegível não pode passar como PNG apenas pela assinatura. No pacote de Draft Survey confira também `word/media` e `word/_rels/document.xml.rels` nos rascunhos e nas versões salvas. As correções se aplicam às novas montagens. Os downloads de versões salvas e aprovadas anteriormente continuam preservando os bytes originais.
 
 ## Reprodução
 

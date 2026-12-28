@@ -11,6 +11,8 @@ Permitir que o operador confira o que veio da planilha, corrija os dados e obten
 - A planilha de teste MSC contém fórmulas salvas, macros, medições opcionais em branco e valores zero. A interpretação de números, de horário e de lacunas precisa ser estável.
 - A montagem do documento era um ponto único de falha. Sem o editor ou o processamento completo, o operador ficava sem uma cópia Word.
 - A revisão de dados e a checagem de páginas dependiam de respostas de IA.
+- O Microsoft Word separava títulos ou números de página no sumário MSC. Dois itens não tinham campos de página dinâmicos.
+- O DOCX de Draft Survey incluía três arquivos internos do exemplo mesmo quando a foto e as planilhas visíveis já eram as da vistoria. O PNG de preenchimento de espaços vazios tinha dados inválidos e podia gerar uma mancha na capa durante a conversão.
 
 ## Regras de aceite
 
@@ -22,6 +24,7 @@ Permitir que o operador confira o que veio da planilha, corrija os dados e obten
 6. **Word.** Compartilhar modelos e montagem entre web e worker. Em Revisão, Fotos e recuperação de falha, oferecer Word marcado como rascunho com dados persistidos e pendências, sem alegar que inclui fotos ou edições do editor. Se o modelo falhar, oferecer uma ficha editável com os campos. Para o documento salvo, anterior ou aprovado, entregar os bytes da versão solicitada respeitando sessão, autorização e caminho do relatório. Nunca destruir o original ao recriar o Word.
 7. **PDF.** Confirmar o salvamento pela revisão WOPI. Se o editor estiver indisponível, exigir a prévia da versão salva e nova ação explícita de aprovação. Respeitar o bloqueio de edição e detectar mudanças concorrentes. Vincular a prévia à revisão e ao conteúdo do Word. Tentar a conversão local se o Collabora falhar. Permitir baixar a prévia, retentar filas, recuperar prévia truncada e gerar o PDF da versão aprovada. Distinguir falha de enfileiramento de documento em processamento.
 8. **Entrega.** Validar os três tipos com a aplicação compilada, navegador, fila isolada e conversor local. Publicar web e worker juntos após homologação. Não é necessária alteração de schema ou ativação automática de versão de modelo.
+9. **Conferência no Word.** Manter título e página de cada item do sumário MSC na mesma linha, com destino dinâmico, inclusive na troca de fotos. Gerar o Draft Survey sem a foto e as duas imagens de planilha do exemplo dentro do pacote DOCX. Preservar a marca, os dados e as imagens do caso. Reservar um espaço transparente para fotos não atribuídas. Distinguir espaços vazios de arquivos corrompidos e identificar a imagem que exige correção. Conservar os arquivos de referência intactos.
 
 ## Limites
 

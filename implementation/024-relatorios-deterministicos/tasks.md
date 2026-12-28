@@ -12,3 +12,4 @@
 | T-006 | Tratar indisponibilidade de editor, fila e conversor. Proteger salvamento, prévia, aprovação e geração por revisão. | Concluída |
 | T-007 | Exercitar a aplicação compilada com três tipos de relatório, conferir PDFs e registrar o procedimento de recuperação. | Concluída localmente |
 | T-008 | Publicar web e worker juntos com autorização. Homologar no ambiente conectado com os arquivos dos dois Draft Surveys, as fotos reais e o responsável pela emissão. | Pendente |
+| T-009 | Comparar os DOCX com os três exemplos em Microsoft Word e LibreOffice. Corrigir o sumário MSC, retirar as imagens do exemplo e tratar a capa sem foto no Draft Survey. | Validada localmente |

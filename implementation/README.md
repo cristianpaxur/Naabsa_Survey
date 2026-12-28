@@ -33,7 +33,7 @@
 | [021](./021-editor-page-numbering/spec.md) | Salvamento do Collabora e numeração após Contents | feedback do cliente | 🟠 Código e PDF validados localmente | 5/6; publicação e homologação online pendentes |
 | [022](./022-page-numbering-from-cover/spec.md) | Numeração contada desde a capa, exibida só após o sumário (Draft, MSC, BQS) | feedback do cliente | 🟠 Código e PDF validados localmente | 6/7; quebra de seção na última entrada do sumário (T-007); publicação e homologação online pendentes |
 | [023](./023-client-model-fidelity/spec.md) | Fidelidade ao Word anotado do cliente (Draft Survey e MSC) | diagnóstico do BQS MV LOCARNO, fases 2 e 4; trava antes do editor | 🟠 Código e PDF validados localmente | 12/14. Revisão e trava do Word conferem o modelo do cliente; build do web sem `tests/` (T-014); confirmar desvios e decisões com o cliente e homologar |
-| [024](./024-relatorios-deterministicos/spec.md) | Regras determinísticas, IA só nas fotos e recuperação de Word e PDF | incidentes no Draft Survey e planilha de teste MSC | 🟠 Validação local | [Testes e homologação pendente](./024-relatorios-deterministicos/validation.md) |
+| [024](./024-relatorios-deterministicos/spec.md) | Regras determinísticas, IA só nas fotos e recuperação de Word e PDF | incidentes no Draft Survey e planilha de teste MSC | 🟠 Validação local | [Testes e homologação pendente](./024-relatorios-deterministicos/validation.md) · T-009 conferiu os modelos no Word, corrigiu o sumário MSC e retirou imagens internas do exemplo de Draft Survey |
 
 ---
 
