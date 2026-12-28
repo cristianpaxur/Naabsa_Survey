@@ -1,7 +1,7 @@
 /** Montagem inicial idempotente. Objetos publicados nunca são sobrescritos. */
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
-import { serializePhotoAssignments, type PhotoAssignment } from '@naabsa/core';
+import { isReportWord, serializePhotoAssignments, type PhotoAssignment } from '@naabsa/core';
 import {
   replaceMscPhotoSections,
   updateMscTocPages,
@@ -73,7 +73,7 @@ export async function buildWorkingDocx(
 
   // O job pode ter demorado: revalida geração, etapa e ausência de documento.
   // Em erro de resposta do banco não removemos o upload: o commit é ambíguo.
-  const { error, count } = await svc
+  const publish = svc
     .from('reports')
     .update(
       {
@@ -87,7 +87,12 @@ export async function buildWorkingDocx(
     .eq('status', 'editing')
     .eq('working_docx_generation', generation)
     .eq('working_docx_revision', row.working_docx_revision)
+    .is('deleted_at', null)
     .is('working_docx_path', null);
+  if (row.data_revision != null) publish.eq('data_revision', row.data_revision);
+  if (row.photo_assignment_revision != null)
+    publish.eq('photo_assignment_revision', row.photo_assignment_revision);
+  const { error, count } = await publish;
   if (error)
     throw new Error(
       `[build_working_docx] falha ao publicar documento: ${error.message}`,
@@ -97,7 +102,10 @@ export async function buildWorkingDocx(
     report_id: reportId,
     actor: null,
     action: 'working_docx_built',
-    payload: { generation, path },
+    payload: {
+      generation, path, dataRevision: row.data_revision,
+      photoRevision: row.photo_assignment_revision,
+    },
   } as never);
 }
 
@@ -125,6 +133,8 @@ async function refreshWorkingPhotos(
       row.photo_assignment_revision !== source.photoRevision
     )
       return;
+    if (!isReportWord(reportId, source.path))
+      throw new Error('O Word salvo não corresponde ao relatório.');
     const signature = async () => {
       const { data, error } = await svc
         .from('report_photos')

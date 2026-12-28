@@ -607,3 +607,17 @@ it('mede títulos com numeração nativa sem confundir subtítulos repetidos', (
     ),
   ).toEqual({ bqs_cover_end: 1, bqs_s1: 3, bqs_s5_1: 3, bqs_s7_1: 4 });
 });
+
+it('reconhece títulos BQS separados de uma coluna ou do cabeçalho no texto do PDF', () => {
+  const zip = new PizZip();
+  zip.file('word/document.xml',
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+    '<w:p><w:bookmarkStart w:name="bqs_s4_8"/><w:r><w:t>4.8. Specific Gravities</w:t></w:r></w:p>' +
+    '<w:p><w:bookmarkStart w:name="bqs_s7_2"/><w:r><w:t>7.2. Barge’s tanks</w:t></w:r></w:p>' +
+    '</w:body></w:document>');
+  const docx = zip.generate({ type: 'nodebuffer' });
+  const text = 'Cover\fContents\f4.8. Specific Gravities          Specific Gravity\f7.2. Barge’s tanks  MARINE SURVEYORS & CONSULTANTS';
+  expect(bqsPagesFromPdfText(docx, text)).toEqual({ bqs_cover_end: 1, bqs_s4_8: 3, bqs_s7_2: 4 });
+  expect(() => bqsPagesFromPdfText(docx, text + '\f4.8. Specific Gravities')).toThrow(/ambígua/);
+  expect(() => bqsPagesFromPdfText(docx, text.replace('tanks', 'tanks on board'))).toThrow(/ausente/);
+});

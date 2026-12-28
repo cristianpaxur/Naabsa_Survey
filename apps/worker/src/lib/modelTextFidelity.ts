@@ -279,7 +279,15 @@ export function documentDefects(
     }
   }
 
-  // "—" é o valor ausente dos builders; o texto fixo do cliente não o usa.
+  // Travessão sozinho em um campo indica ausência. Entre palavras do mesmo
+  // valor pode ser parte do nome do navio ou da empresa.
+  // Com campos consecutivos (carga e rota), a captura também pode começar
+  // com o marcador seguido do próximo dado. Examinar cada captura isolada.
+  const unfilled = (value: string) => value.includes('—') &&
+    value.replace(/([\p{L}\p{N}])\s*—\s*(?=\p{L})/gu, '$1').includes('—');
+  const emptyDashes = new Set(matches.filter(match =>
+    match.values.some(unfilled),
+  ).map(match => match.index));
   const blankable = new Set(
     matches
       .filter(
@@ -308,7 +316,7 @@ export function documentDefects(
     const text = texts[index]!;
     const dashOnly = text.replace(/[—\s]/g, '').length < 3;
     if (
-      text.includes('—') &&
+      (emptyDashes.has(index) || unfilled(text)) &&
       !blankable.has(index) &&
       !manual.some(([start, end]) => index >= start && index < end)
     )

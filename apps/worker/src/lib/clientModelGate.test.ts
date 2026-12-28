@@ -234,6 +234,23 @@ describe('documentDefects — regras da trava', () => {
     expect(defects.missingData).toEqual(['Client: —', 'Client: Vessel arrived at 10:00 local time.']);
   });
 
+  it('distingue o travessão em nomes de um campo de dados ausente', () => {
+    const doc = [...complete];
+    doc[1] = 'ACME — Brasil';
+    doc[2] = 'Vessel São Luís — ação arrived at 10:00 local time.';
+    expect(documentDefects(paragraphs(...doc), model, new Set(['sludge'])).missingData).toEqual([]);
+    doc[2] = 'Vessel — arrived at 10:00 local time.';
+    expect(documentDefects(paragraphs(...doc), model, new Set(['sludge'])).missingData).toEqual([doc[2]]);
+  });
+
+  it('não perde um marcador antes de campos consecutivos de carga e rota', () => {
+    const line = 'a cargo of — bound to Salvador.';
+    expect(documentDefects(paragraphs(line), {
+      source_sha256: 'x', empty_slots: 'ignore',
+      paragraphs: [{ source: 1, text: 'a cargo of {*} {*} {*} {*}.' }],
+    }, new Set()).missingData).toEqual([line]);
+  });
+
   it('linha sem o dado e a unidade é dado ausente; frase alterada é texto ausente', () => {
     const document = [...complete];
     document[5] = 'Figures……:';
@@ -273,6 +290,19 @@ describe('documentDefects — regras da trava', () => {
 });
 
 describe('Draft Survey — trava com a planilha real', () => {
+  it('aceita Not informed só quando a própria planilha o declara para o navio', async () => {
+    const { data, build, blocking } = await report('draft_survey', 'loading', {
+      ...COMPLETE.draft_survey, fin_fig_vessel: 'Not informed', int_fig_vessel: 'Not informed',
+    });
+    expect(blocking(data)).toEqual([]);
+    const { docx, conditions } = await build(data);
+    const lines = documentParagraphs(docx).map(p => p.text).filter(t => /Vessel.s figures.*Not informed/.test(t));
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.join(' ')).not.toContain('Not informed MT');
+    assertClientModelDocument(docx, 'draft_survey', conditions);
+    expect(clientModelDefects(docx, 'draft_survey', conditions.filter(c => !c.includes('not_informed'))).missingText.length).toBeGreaterThan(0);
+  });
+
   it('a planilha de exemplo sem cliente e operador para na revisão e na trava', async () => {
     const { data, build, blocking } = await report('draft_survey', 'loading');
     expect(blocking(data).map((issue) => issue.field)).toEqual(['client', 'operator']);

@@ -36,7 +36,7 @@ describe('convertDocxToPdfWithCollabora', () => {
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       );
       expect(file.size).toBe(4);
-      return new Response(Buffer.from('%PDF-valid'));
+      return new Response(Buffer.from('%PDF-valid %%EOF'));
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -45,10 +45,16 @@ describe('convertDocxToPdfWithCollabora', () => {
       'http://collabora:9980/cool/convert-to/pdf',
     );
 
-    expect(pdf.toString()).toBe('%PDF-valid');
+    expect(pdf.toString()).toBe('%PDF-valid %%EOF');
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it('rejeita PDF truncado para permitir conversão local', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('%PDF-1.7 interrompido')));
+    await expect(convertDocxToPdfWithCollabora(
+      Buffer.from('DOCX'), 'http://collabora:9980/cool/convert-to/pdf',
+    )).rejects.toThrow('PDF válido');
+  });
   it('rejeita erro HTTP e resposta que não seja PDF', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('forbidden', { status: 403 })));
     await expect(

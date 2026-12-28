@@ -80,6 +80,8 @@ export async function retentionPurge(): Promise<void> {
       'photos/processed',
       'photos/thumbs',
       'sheets',
+      'spreadsheets',
+      'previews',
     ]) {
       removed += await removePrefix(svc, `${r.id}/${sub}`);
     }

@@ -84,7 +84,7 @@ export async function renderSheets(data: RenderSheetsPayload): Promise<void> {
       const png = await renderSheetPng(buf, sheet);
       const { error: upErr } = await svc.storage
         .from('reports')
-        .upload(draftSurveySheetImagePath(reportId, phase), png, {
+        .upload(draftSurveySheetImagePath(reportId, phase, r.spreadsheet_path), png, {
           contentType: 'image/png',
           upsert: true,
         });

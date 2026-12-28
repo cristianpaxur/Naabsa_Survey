@@ -155,7 +155,7 @@ describe('precisão efetiva na montagem usada por working DOCX e PDF', () => {
       operator_overrides: { initial_end: '10:20' },
       extracted_number_formats: {},
       operator_number_formats: {},
-      spreadsheet_path: 'original.xlsx',
+      spreadsheet_path: 'r1/spreadsheet.xlsx',
       created_by: null,
       pdf_paths: [],
       report_types: { slug: 'draft_survey' },
@@ -191,7 +191,7 @@ describe('precisão efetiva na montagem usada por working DOCX e PDF', () => {
           download: async (path: string) => ({
             data: {
               arrayBuffer: async () =>
-                path === 'original.xlsx' ? spreadsheet : png,
+                path === 'r1/spreadsheet.xlsx' ? spreadsheet : png,
             },
             error: null,
           }),
@@ -234,7 +234,7 @@ describe('precisão efetiva na montagem usada por working DOCX e PDF', () => {
       .mockResolvedValue(png);
     const oldImages = ['r1/sheets/initial.png', 'r1/sheets/final.png'];
     const download = vi.fn(async (path: string) => {
-      if (path === 'original.xlsx') {
+      if (path === 'r1/spreadsheet.xlsx') {
         return { data: { arrayBuffer: async () => spreadsheet }, error: null };
       }
       if (oldImages.includes(path)) {
@@ -262,7 +262,7 @@ describe('precisão efetiva na montagem usada por working DOCX e PDF', () => {
       operator_overrides: {},
       extracted_number_formats: {},
       operator_number_formats: {},
-      spreadsheet_path: 'original.xlsx',
+      spreadsheet_path: 'r1/spreadsheet.xlsx',
       created_by: null,
       pdf_paths: [],
       report_types: { slug: 'draft_survey' },
@@ -510,7 +510,7 @@ describe('MSC — dados efetivos entregues ao builder real (RF-007)', () => {
       operator_overrides: options.overrides ?? {},
       extracted_number_formats: extracted.numberFormats,
       operator_number_formats: options.operatorNumberFormats ?? {},
-      spreadsheet_path: 'msc-original.xlsx',
+      spreadsheet_path: 'msc-report/spreadsheet.xlsx',
       created_by: null,
       pdf_paths: [],
       report_types: { slug: 'msc' },
@@ -548,7 +548,7 @@ describe('MSC — dados efetivos entregues ao builder real (RF-007)', () => {
       storage: {
         from: () => ({
           download: async (path: string) => {
-            expect(path).toBe('msc-original.xlsx');
+            expect(path).toBe('msc-report/spreadsheet.xlsx');
             return {
               data: { arrayBuffer: async () => spreadsheet },
               error: null,
@@ -690,7 +690,7 @@ describe('MSC — dados efetivos entregues ao builder real (RF-007)', () => {
     expect(rendered).toEqual({
       voy: '—',
       purifier_temp: '0 °C',
-      purifier_flow: '— m³',
+      purifier_flow: 'Not reported',
       purifier_bowl_freq: '0 minutes',
     });
     expect(text).not.toContain('MM623R');
@@ -708,9 +708,9 @@ describe('MSC — dados efetivos entregues ao builder real (RF-007)', () => {
       expect(input.data).toMatchObject({ ...fixtureFields, ...overrides });
     expect(rendered).toEqual({
       voy: 'MM623R',
-      purifier_temp: '— °C',
+      purifier_temp: 'Not reported',
       purifier_flow: '1 x 2,0 m³',
-      purifier_bowl_freq: '— minutes',
+      purifier_bowl_freq: 'Not reported',
     });
     expect(rendered.purifier_temp).not.toBe('0 °C');
     expect(rendered.purifier_bowl_freq).not.toBe('0 minutes');
@@ -733,9 +733,9 @@ describe('MSC — dados efetivos entregues ao builder real (RF-007)', () => {
     for (const input of inputs) expect(input.data).toMatchObject(absentFields);
     expect(rendered).toEqual({
       voy: '—',
-      purifier_temp: '— °C',
-      purifier_flow: '— m³',
-      purifier_bowl_freq: '— minutes',
+      purifier_temp: 'Not reported',
+      purifier_flow: 'Not reported',
+      purifier_bowl_freq: 'Not reported',
     });
     expect(text).not.toContain('MM623R');
     expect(rendered.purifier_temp).not.toBe('0 °C');
@@ -782,6 +782,20 @@ describe('missingRequiredSheetPhases', () => {
 });
 
 describe('convertWorkingDocxToPdf (012/T-005..T-007, CA-004)', () => {
+  it.each(['r2/working/saved.docx', 'r1/working/../saved.docx', 'r1/spreadsheet.xlsx'])(
+    'recusa converter arquivo fora da pasta do relatório antes de baixar %s', async path => {
+      const download = vi.fn();
+      const svc = { storage: { from: () => ({ download }) } };
+      for (const status of ['editing', 'approved']) {
+        await expect(convertWorkingDocxToPdf(svc as never, 'r1', {
+          status, working_docx_path: path, approved_docx_path: path,
+        } as never)).rejects.toThrow(/documento salvo/i);
+      }
+      expect(download).not.toHaveBeenCalled();
+      expect(convertDocxMock).not.toHaveBeenCalled();
+    },
+  );
+
   it('converte o working.docx EDITADO (sem reconstruir dos dados) e hash = sha256 do binário', async () => {
     const edited = Buffer.from('DOCX-EDITADO-NO-COLLABORA');
     const svc = {
@@ -821,6 +835,22 @@ describe('convertWorkingDocxToPdf (012/T-005..T-007, CA-004)', () => {
     expect(out.docHash).toBe(createHash('sha256').update(edited).digest('hex'));
   });
 
+  it('conserva os bytes da prévia da mesma revisão e do mesmo Word aprovado', async () => {
+    const docx = Buffer.from('SALVO');
+    const hash = createHash('sha256').update(docx).digest('hex');
+    const pdf = Buffer.from('%PDF-1.7 validado %%EOF');
+    const svc = { storage: { from: () => ({ download: async (path: string) => {
+      if (path === 'r1/working/saved.docx') return { data: new Blob([docx]) };
+      if (path === `r1/previews/r7-${hash}.pdf`) return { data: new Blob([pdf]) };
+      return { error: { message: 'not found' } };
+    } }) } };
+    const row = { status: 'approved', approved_docx_path: 'r1/working/saved.docx', approved_docx_revision: 7 };
+    const result = await convertWorkingDocxToPdf(svc as never, 'r1', row as never);
+    expect(result.pdf).toEqual(pdf);
+    const other = await convertWorkingDocxToPdf(svc as never, 'r1', { ...row, approved_docx_revision: 8 } as never);
+    expect(other.pdf).toEqual(Buffer.from('PDF'));
+  });
+
   it('traduz falha do conversor em erro útil para a tela de PDF', async () => {
     convertDocxMock.mockRejectedValueOnce(new Error('soffice timeout'));
     const svc = {
@@ -836,7 +866,7 @@ describe('convertWorkingDocxToPdf (012/T-005..T-007, CA-004)', () => {
     await expect(
       convertWorkingDocxToPdf(svc as never, 'r1', {
         status: 'approved',
-        approved_docx_path: 'r1/saved.docx',
+        approved_docx_path: 'r1/working/saved.docx',
       } as never),
     ).rejects.toThrow('Não foi possível converter o documento salvo em PDF');
   });
@@ -853,10 +883,62 @@ it('arquivo salvo indisponível falha sem reconstruir ou gravar documento', asyn
   await expect(
     convertWorkingDocxToPdf(svc as never, 'r1', {
       status: 'approved',
-      approved_docx_path: 'r1/saved.docx',
+      approved_docx_path: 'r1/working/saved.docx',
     } as never),
   ).rejects.toThrow('versão salva');
 });
 it('reconhece arquivos finais isolados por revisão', () => {
   expect(nextPdfVersion(['r/final-v1-r12.pdf', 'r/final-v2-r15.pdf'])).toBe(3);
+});
+
+describe('integridade dos insumos da montagem', () => {
+  const input = (slug: string, photo: unknown, failure = false) => {
+    const svc = {
+      from: () => {
+        const q = {
+          select: () => q, eq: () => q, is: () => q, not: () => q,
+          single: async () => ({ data: { spec: {
+            report_type: slug, source: { sheet: 'Capa', common: { fields: {} } },
+            version: 1, photo_slots: [], validations: [],
+          } } }),
+          order: async () => ({ data: photo ? [photo] : [], error: failure ? { message: 'offline' } : null }),
+        };
+        return q;
+      },
+      storage: { from: () => ({ download: async (path: string) =>
+        path.includes('/sheets/') || path.endsWith('danificada.jpg') ? { data: new Blob(['fake']) } : { data: null, error: {} },
+      }) },
+    };
+    const row = {
+      type_slug: slug, spec_id: 's', extracted_data: {}, operator_overrides: {},
+      variant: slug === 'msc' ? null : 'loading', spreadsheet_path: null,
+    };
+    return (extra = {}) => buildWorkingDocx(svc as never, 'r1', { ...row, ...extra } as never);
+  };
+  it('não baixa insumos que estejam fora do relatório', async () => {
+    await expect(input('msc', null)({ spreadsheet_path: 'r2/spreadsheet.xlsx' }))
+      .rejects.toThrow(/caminho.*planilha/i);
+    await expect(input('msc', { slot_id: 'vessel', processed_path: 'r2/photos/processed/image.jpg', status: 'done', ai_suggested: false })())
+      .rejects.toThrow(/foto.*inválida/i);
+  });
+  it('não confunde falha do Storage com planilha vazia', async () => {
+    await expect(input('msc', null)({ spreadsheet_path: 'r1/spreadsheet.xlsx' })).rejects.toThrow(/planilha/i);
+  });
+  it('nunca usa a foto inteira se o recorte indicado falhar', async () => {
+    const photo = { slot_id: 'vessel', processed_path: 'r1/photos/processed/danificada.jpg', status: 'done', ai_suggested: false };
+    await expect(input('msc', { ...photo, crop: { x: .2, y: 0, width: 1, height: .7 } })())
+      .rejects.toThrow(/recorte/i);
+    await expect(input('msc', { ...photo, crop: { x: .2, y: 0, width: .5, height: .7 } })())
+      .rejects.toThrow(/recorte/i);
+  });
+  it('nunca assume embarque por omissão de tipo ou de operação', async () => {
+    await expect(input('tipo_antigo', null)()).rejects.toThrow(/tipo/i);
+    await expect(input('draft_survey', null)({ variant: null })).rejects.toThrow(/operação/i);
+  });
+  it.each([['msc', 'vessel'], ['draft_survey', 'photos_final']])(
+    'não publica %s se a foto confirmada se perdeu ou se a consulta falhou', async (slug, slot) => {
+      await expect(input(slug, { slot_id: slot, processed_path: 'r1/photos/processed/foto.jpg', status: 'done', ai_suggested: false })())
+        .rejects.toThrow(/foto/i);
+      await expect(input(slug, null, true)()).rejects.toThrow(/fotos/i);
+    });
 });

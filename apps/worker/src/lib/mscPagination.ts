@@ -95,6 +95,12 @@ export function mscPagesFromPdfText(
       const lines = page.split(/\r?\n/);
       const found = lines.some((line, lineIndex) => {
         if (normalize(line) === wanted) return true;
+        // No Time log curto, Poppler alinha o cabeçalho da tabela à direita
+        // do título. Aceitar só o título inteiro e a coluna esperada.
+        if (id === 's4') {
+          const column = /(?: {2,}|\t+)(?:Date|Time)\b/i.exec(line);
+          if (column && normalize(line.slice(0, column.index)) === wanted) return true;
+        }
         // At page tops Poppler may place the unit's superscript on its own
         // baseline. Require that exact OOXML exponent next to the full heading.
         return (

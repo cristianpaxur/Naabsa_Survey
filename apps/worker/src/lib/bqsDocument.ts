@@ -54,9 +54,19 @@ export function bqsPagesFromPdfText(
       all(p, 'w:numPr').length && !/^\s*\d/.test(rawLabel)
         ? `${name.replace('bqs_s', '').replace(/_/g, '.')}. ${rawLabel}`
         : rawLabel;
+    const expected = norm(label);
     const matches = pages.flatMap((page, i) =>
       i + 1 > contents[0]! &&
-      page.split(/\r?\n/).some((line) => norm(line) === norm(label))
+      page.split(/\r?\n/).some((line) => {
+        if (norm(line) === expected) return true;
+        // O pdftotext -layout pode alinhar título, cabeçalho e células
+        // distantes na mesma linha. Aceitar só o título inteiro, com número,
+        // antes de uma coluna independente. A página continua sendo única.
+        const columns = line.trim().split(/ {2,}|\t+/);
+        return columns.slice(0, -1).some((_, end) =>
+          norm(columns.slice(0, end + 1).join(' ')) === expected,
+        );
+      })
         ? [i + 1]
         : [],
     );

@@ -109,7 +109,7 @@ const payload = () => ({
   reportId: 'r1',
   generation: 'g1',
   refreshPhotos: {
-    path: 'original.docx',
+    path: 'r1/working/original.docx',
     revision: 4,
     photoRevision: 7,
     assignmentKey: createHash('sha256')
@@ -122,13 +122,13 @@ beforeEach(() => {
   measuredPages.msc_cover_contacts_end = 1;
   state.events = [];
   state.objects.clear();
-  state.objects.set('original.docx', Buffer.from('ORIGINAL TEXT'));
+  state.objects.set('r1/working/original.docx', Buffer.from('ORIGINAL TEXT'));
   state.row = {
     id: 'r1',
     type_slug: 'msc',
     status: 'in_review',
     working_docx_generation: 'g1',
-    working_docx_path: 'original.docx',
+    working_docx_path: 'r1/working/original.docx',
     working_docx_revision: 4,
     photo_assignment_revision: 7,
     wopi_lock: null,
@@ -141,14 +141,14 @@ describe('MSC photo refresh with optimistic publication', () => {
     await expect(buildWorkingDocx(payload())).rejects.toThrow(
       'permanecer na capa',
     );
-    expect(state.row.working_docx_path).toBe('original.docx');
+    expect(state.row.working_docx_path).toBe('r1/working/original.docx');
     expect(state.row.working_docx_revision).toBe(4);
     expect(state.objects.size).toBe(1);
     expect(state.events.at(-1)?.action).toBe('photos_docx_sync_failed');
   });
   it('publishes an immutable version and retains the original document and stage', async () => {
     await buildWorkingDocx(payload());
-    expect(state.objects.get('original.docx')?.toString()).toBe(
+    expect(state.objects.get('r1/working/original.docx')?.toString()).toBe(
       'ORIGINAL TEXT',
     );
     expect(replace).toHaveBeenCalledWith(
@@ -166,7 +166,7 @@ describe('MSC photo refresh with optimistic publication', () => {
     });
     await expect(buildWorkingDocx(payload())).rejects.toThrow('modelo do cliente');
     expect(replace).not.toHaveBeenCalled();
-    expect(state.row.working_docx_path).toBe('original.docx');
+    expect(state.row.working_docx_path).toBe('r1/working/original.docx');
     expect(state.objects.size).toBe(1);
     expect(state.events.at(-1)?.action).toBe('photos_docx_sync_failed');
   });
@@ -182,7 +182,7 @@ describe('MSC photo refresh with optimistic publication', () => {
       await expect(buildWorkingDocx(payload())).rejects.toThrow(
         'documento mudou',
       );
-      expect(state.row.working_docx_path).toBe('original.docx');
+      expect(state.row.working_docx_path).toBe('r1/working/original.docx');
       expect(state.events.at(-1)?.action).toBe('photos_docx_sync_failed');
     },
   );
@@ -210,7 +210,7 @@ describe('BQS photo refresh', () => {
     await expect(buildWorkingDocx(payload())).rejects.toThrow('modelo do cliente');
     expect(gate).toHaveBeenCalledWith(Buffer.from('FRESH BQS'), 'bqs', ['cargo_operation']);
     expect(replaceBqs).not.toHaveBeenCalled();
-    expect(state.row.working_docx_path).toBe('original.docx');
+    expect(state.row.working_docx_path).toBe('r1/working/original.docx');
 
     await buildWorkingDocx(payload());
     expect(replaceBqs).toHaveBeenCalledWith(Buffer.from('ORIGINAL TEXT'), Buffer.from('FRESH BQS'));

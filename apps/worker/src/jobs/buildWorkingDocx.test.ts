@@ -49,7 +49,7 @@ const realAssembly = await vi.importActual<typeof import('./generatePdf')>('./ge
 
 beforeEach(() => {
   vi.clearAllMocks(); state.objects.clear(); state.failDb = false; state.loseDbResponse = false;
-  state.row = { id: 'r1', status: 'editing', working_docx_generation: 'g1', working_docx_revision: 0, working_docx_path: null };
+  state.row = { id: 'r1', deleted_at: null, status: 'editing', working_docx_generation: 'g1', working_docx_revision: 0, working_docx_path: null };
   assemble.mockResolvedValue({ docx: Buffer.from('INITIAL') });
   upload.mockImplementation(async (path: string, bytes: Buffer, options: { upsert: boolean }) => {
     if (options.upsert) throw new Error('Não pode sobrescrever objetos');
@@ -94,6 +94,18 @@ describe('montagem inicial com CAS', () => {
     // A trava confere o mesmo Word que foi publicado, com as condições do relatório.
     expect(gate).toHaveBeenCalledWith(published, 'draft_survey', []);
   });
+
+  it.each(['photo_assignment_revision', 'data_revision'])(
+    'descarta uma montagem que ficou desatualizada em %s durante o processamento', async field => {
+      state.row[field] = 1;
+      assemble.mockImplementationOnce(async () => {
+        state.row[field] = 2;
+        return { docx: Buffer.from('OBSOLETO') };
+      });
+      await buildWorkingDocx({ reportId: 'r1', generation: 'g1' });
+      expect(state.row.working_docx_path).toBeNull();
+    },
+  );
 
   it('Word recusado pela trava do modelo do cliente não chega ao editor', async () => {
     const { ClientModelGateError } = await import('../lib/clientModelGate');

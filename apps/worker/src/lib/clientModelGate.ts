@@ -150,8 +150,8 @@ export function clientModelDefects(
   const active = new Set(conditions);
   const paragraphs = type === 'msc'
     ? model.paragraphs.map(p => mscParagraph(p, active))
-    : type === 'draft_survey' && active.has('inner_anchorage')
-      ? model.paragraphs.map(anchoredParagraph)
+    : type === 'draft_survey'
+      ? model.paragraphs.map(p => draftParagraph(p, active))
       : model.paragraphs;
   return documentDefects(
     type === 'bqs' ? bqsTextParagraphs(docx) : documentParagraphs(docx),
@@ -182,7 +182,11 @@ function mscParagraph(paragraph: ModelParagraph, active: Set<string>): ModelPara
 
 // Somente a narrativa inicial e as leituras mudam no fundeio. Conservar a
 // ordem, a fase condicional e todas as demais exigências do Word do cliente.
-function anchoredParagraph(paragraph: ModelParagraph): ModelParagraph {
+function draftParagraph(paragraph: ModelParagraph, active: Set<string>): ModelParagraph {
+  if ((paragraph.source === 193 && active.has('int_fig_vessel_not_informed')) ||
+      (paragraph.source === 243 && active.has('fin_fig_vessel_not_informed')))
+    return { ...paragraph, text: 'Vessel’s figures…: Not informed' };
+  if (!active.has('inner_anchorage')) return paragraph;
   if (paragraph.source === 145)
     return {
       ...paragraph,

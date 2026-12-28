@@ -207,6 +207,18 @@ describe('MSC pagination', () => {
     expect(nativeMeasure).not.toHaveBeenCalled();
     expect(nativeConvert).toHaveBeenCalledWith(docx);
   });
+  it('identifica Time log ao lado das colunas Date e Time sem aceitar texto divergente', () => {
+    const zip = new PizZip();
+    zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:bookmarkStart w:name="s4"/><w:r><w:t>Time log</w:t></w:r></w:p></w:body></w:document>');
+    const docx = zip.generate({ type: 'nodebuffer' });
+    const page = (heading: string) => mscPagesFromPdfText(docx, 'cover\fContents\n4. Time log……3\f' + heading);
+    expect(page('4. Time log                  Date           Time').s4).toBe(3);
+    expect(page('4.Time log        Date  10:00   Time').s4).toBe(3);
+    expect(() => page('4. Time log additional notes       Date           Time')).toThrow(/s4/);
+    expect(() => page('4. Time log      invalid')).toThrow(/s4/);
+    expect(() => page('4. Time log      Date   Time\f4.Time log')).toThrow(/ambígua/);
+  });
+
   describe('Collabora headings with detached superscript units', () => {
     const volumeDocx = () => {
       const zip = new PizZip();

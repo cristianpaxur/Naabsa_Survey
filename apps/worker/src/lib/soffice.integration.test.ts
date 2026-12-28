@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildReportDocx } from './buildDocx';
 
 // Opt-in: usa o LibreOffice instalado, sem banco, rede, fila ou credenciais.
@@ -22,5 +22,13 @@ describe.skipIf(process.env.RUN_LO_TESTS !== '1')('LibreOffice real', () => {
     await writeFile(output, pdf);
     expect((await readFile(output)).equals(pdf)).toBe(true);
     console.info(`PDF local para inspeção: ${output}`);
+    vi.stubEnv('COLLABORA_CONVERSION_URL', 'http://127.0.0.1:1');
+    try {
+      const fallback = await convertDocxToPdf(docx);
+      expect(fallback.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+      expect(fallback.length).toBeGreaterThan(1000);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   }, 180_000);
 });

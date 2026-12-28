@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { hasPdfEnvelope } from './pdfIntegrity';
 import {
   collaboraConversionUrl,
   convertDocxToPdfWithCollabora,
@@ -175,13 +176,20 @@ async function convert(docx: Buffer, ext: 'pdf' | 'png', timeoutMs: number): Pro
 /**
  * Converte um .docx para PDF. Quando o Collabora está configurado, delega a ele
  * para que Preview/PDF usem exatamente o mesmo motor e a mesma versão do editor.
- * O LibreOffice local permanece como fallback apenas para desenvolvimento sem
- * Collabora.
+ * Uma falha de conexão ou resposta inválida utiliza o LibreOffice instalado
+ * no próprio worker, sob o mesmo mutex das demais conversões.
  */
 export async function convertDocxToPdf(docx: Buffer): Promise<Buffer> {
-  const endpoint = collaboraConversionUrl();
-  if (endpoint) return convertDocxToPdfWithCollabora(docx, endpoint);
-  return convert(docx, 'pdf', 120000);
+  try {
+    const endpoint = collaboraConversionUrl();
+    if (endpoint) return await convertDocxToPdfWithCollabora(docx, endpoint);
+  } catch (error) {
+    console.warn('[soffice] Conversão remota indisponível. Usando LibreOffice local.',
+      error instanceof Error ? error.name : 'erro');
+  }
+  const pdf = await convert(docx, 'pdf', 120000);
+  if (!hasPdfEnvelope(pdf)) throw new Error('O LibreOffice retornou um PDF incompleto.');
+  return pdf;
 }
 /** 1ª página em PNG (debug). */
 export const convertDocxFirstPagePng = (docx: Buffer) => convert(docx, 'png', 90000);

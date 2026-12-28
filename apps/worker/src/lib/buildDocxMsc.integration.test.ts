@@ -309,6 +309,11 @@ describe.skipIf(process.env['RUN_LO_TESTS'] !== '1')(
       await workbook.xlsx.readFile(
         fileURLToPath(new URL('planilhas/msc/msc.real.v1.xlsx', fixtures)),
       );
+      // A amostra anonimizada omite o responsável pela sondagem. Exercitar a
+      // exigência da revisão e completar somente a cópia local deste ensaio.
+      expect(runExtraction(workbook, spec.spec).issues.filter(i => i.level === 'error')
+        .map(i => i.field)).toEqual(['surveyed_by']);
+      workbook.getWorksheet('Summary')!.getCell('B39').value = '2nd Engineer';
       const extracted = runExtraction(workbook, spec.spec);
       expect(
         extracted.issues.filter((issue) => issue.level === 'error'),
@@ -357,6 +362,13 @@ describe.skipIf(process.env['RUN_LO_TESTS'] !== '1')(
       if (runtimeDir) await rm(runtimeDir, { recursive: true, force: true });
     });
 
+    // The original two contact lines fit with native Arial on Windows.
+    // Force genuine overflow even there so both native tests exercise resizing.
+    const longCompany = 'MSC SHIPMANAGEMENT LIMITED, LIMASSOL, CYPRUS, ' +
+      'MARINE OPERATIONS AND TECHNICAL MANAGEMENT DEPARTMENT, ' +
+      'SOUTH ATLANTIC REGIONAL OFFICE, PORT SERVICES AND AGENCY DIVISION, ' +
+      'ATTENTION TO THE LOCAL OPERATIONS TEAM';
+
     it('refreshed cover: keeps command contacts on page 1 and remeasures the edited Word TOC', async () => {
       const caseInput: DocxInputMsc = {
         ...input,
@@ -367,7 +379,7 @@ describe.skipIf(process.env['RUN_LO_TESTS'] !== '1')(
         ),
         data: {
           ...input.data,
-          manager: 'MSC SHIPMANAGEMENT LIMITED, LIMASSOL, CYPRUS',
+          contact_manager_company: longCompany,
           surveyors: 'ARMANDO JUNIOR',
           captain: 'MUKESH MAHENDRA MIRANDA',
           chief_engineer: 'SIBI JESU ANTHONY',
@@ -484,7 +496,7 @@ describe.skipIf(process.env['RUN_LO_TESTS'] !== '1')(
                 },
                 data: {
                   ...input.data,
-                  manager: 'MSC SHIPMANAGEMENT LIMITED, LIMASSOL, CYPRUS',
+                  contact_manager_company: longCompany,
                   surveyors: 'ARMANDO JUNIOR',
                   captain: 'MUKESH MAHENDRA MIRANDA',
                   chief_engineer: 'SIBI JESU ANTHONY',

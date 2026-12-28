@@ -32,7 +32,7 @@ beforeAll(async () => {
     spec_id: 's1',
     extracted_data: runExtraction(wb, spec).data,
     operator_overrides: { vessel_close_start: '19:10' },
-    spreadsheet_path: 'original.xlsx',
+    spreadsheet_path: 'r1/spreadsheet.xlsx',
     created_by: null,
     pdf_paths: [],
     type_slug: 'bqs',
@@ -54,7 +54,7 @@ function service(photos: unknown[] = [], failedPhoto = false) {
     storage: {
       from: () => ({
         download: async (path: string) =>
-          path === 'original.xlsx'
+          path === 'r1/spreadsheet.xlsx'
             ? { data: { arrayBuffer: async () => spreadsheet }, error: null }
             : failedPhoto
               ? { data: null, error: { message: 'download failed' } }
@@ -82,7 +82,7 @@ describe('BQS — despacho explícito e integridade de fotos', () => {
           [
             {
               slot_id: 'cover',
-              processed_path: 'photo.png',
+              processed_path: 'r1/photos/processed/photo.png',
               status: 'done',
               ai_suggested: false,
               crop: null,

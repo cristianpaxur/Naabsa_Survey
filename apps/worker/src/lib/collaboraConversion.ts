@@ -5,6 +5,8 @@
  * por uma versão diferente do LibreOffice instalada no container do worker.
  */
 
+import { hasPdfEnvelope } from './pdfIntegrity';
+
 const DOCX_MIME =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -47,7 +49,7 @@ export async function convertDocxToPdfWithCollabora(
   }
 
   const pdf = Buffer.from(await response.arrayBuffer());
-  if (pdf.length < 5 || pdf.subarray(0, 5).toString('ascii') !== '%PDF-') {
+  if (!hasPdfEnvelope(pdf)) {
     throw new Error('Collabora não retornou um PDF válido.');
   }
   return pdf;

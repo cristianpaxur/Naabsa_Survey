@@ -1,16 +1,17 @@
 /**
- * Job `preview_pdf` — gera o PDF REAL do relatório (mesma lógica do generate_pdf)
- * para PRÉ-VISUALIZAÇÃO, sem checar status nem transicionar. Sobe em
- * `reports/{id}/preview.pdf`. Assim o preview do editor é idêntico ao download.
+ * A prévia usa somente o Word da revisão solicitada. O caminho inclui a revisão
+ * e o hash dos bytes para que outra edição não reaproveite uma prévia antiga.
  *
  * Concorrência: 1 (LibreOffice). O mutex em lib/soffice.ts serializa com o
  * generate_pdf (perfil de macro compartilhado).
  */
 import { getServiceClient } from '../lib/supabase';
-import { loadReport, convertWorkingDocxToPdf } from './generatePdf';
+import { hasPdfEnvelope } from '../lib/pdfIntegrity';
+import { loadReport, convertWorkingDocxToPdf, isDuplicateObject } from './generatePdf';
 
 export interface PreviewPdfPayload {
   reportId: string;
+  revision: number;
 }
 
 export const PREVIEW_PDF_QUEUE = 'preview_pdf';
@@ -27,11 +28,23 @@ export async function previewPdf(payload: PreviewPdfPayload): Promise<void> {
   const row = await loadReport(svc, reportId);
   if (!row) throw new Error(`[preview_pdf] relatório ${reportId} não encontrado.`);
 
-  const { pdf } = await convertWorkingDocxToPdf(svc, reportId, row);
-  const { error } = await svc.storage
-    .from(BUCKET)
-    .upload(`${reportId}/preview.pdf`, pdf, { contentType: 'application/pdf', upsert: true });
-  if (error) throw new Error(`[preview_pdf] falha no upload do preview: ${error.message}`);
+  if (row.status !== 'editing' || !row.working_docx_path ||
+      !Number.isInteger(payload.revision) || row.working_docx_revision !== payload.revision) return;
+  const { pdf, docHash } = await convertWorkingDocxToPdf(svc, reportId, row);
+  if (!hasPdfEnvelope(pdf)) throw new Error('[preview_pdf] A conversão da prévia está incompleta.');
+  const storage = svc.storage.from(BUCKET);
+  const path = `${reportId}/previews/r${payload.revision}-${docHash}.pdf`;
+  const { error } = await storage.upload(path, pdf, { contentType: 'application/pdf', upsert: false });
+  if (error) {
+    if (!isDuplicateObject(error)) throw new Error(`[preview_pdf] falha no upload do preview: ${error.message}`);
+    // Reparar somente a cópia ilegível da mesma revisão e mesmo DOCX.
+    const current = await storage.download(path);
+    if (current.error || !current.data)
+      throw new Error('[preview_pdf] Não foi possível conferir a prévia existente.');
+    if (hasPdfEnvelope(Buffer.from(await current.data.arrayBuffer()))) return;
+    const repair = await storage.upload(path, pdf, { contentType: 'application/pdf', upsert: true });
+    if (repair.error) throw new Error('[preview_pdf] Não foi possível recuperar a prévia incompleta.');
+  }
 
   console.log(`[preview_pdf] preview gerado para ${reportId}`);
 }

@@ -94,11 +94,11 @@ beforeEach(() => {
     status: 'approved',
     deleted_at: null,
     approved_docx_revision: 2,
-    approved_docx_path: 'r1/saved-2.docx',
+    approved_docx_path: 'r1/working/saved-2.docx',
     pdf_paths: [],
     report_types: { slug: 'draft_survey' },
   };
-  state.objects.set('r1/saved-2.docx', Buffer.from('MANUAL-2'));
+  state.objects.set('r1/working/saved-2.docx', Buffer.from('MANUAL-2'));
   convert.mockImplementation(async (docx: Buffer) =>
     Buffer.from(`PDF:${docx.toString()}`),
   );
@@ -126,8 +126,8 @@ describe('generatePdf conserva a aprovação diante de retries e jobs atrasados'
   it('mudança de ciclo durante conversão não publica PDF antigo nem ocupa nome do novo', async () => {
     convert.mockImplementationOnce(async () => {
       state.report.approved_docx_revision = 3;
-      state.report.approved_docx_path = 'r1/saved-3.docx';
-      state.objects.set('r1/saved-3.docx', Buffer.from('MANUAL-3'));
+      state.report.approved_docx_path = 'r1/working/saved-3.docx';
+      state.objects.set('r1/working/saved-3.docx', Buffer.from('MANUAL-3'));
       return Buffer.from('OLD PDF');
     });
     await generatePdf({ reportId: 'r1', approvedRevision: 2 });
