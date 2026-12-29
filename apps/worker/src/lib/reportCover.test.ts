@@ -109,6 +109,16 @@ describe('Capa depois do salvamento nativo', () => {
       expect(stabilizeReportCover(saved)).toBe(saved);
     }
   });
+  it('reserva o espaço de dois parágrafos de capa antes do sumário no Draft antigo', () => {
+    const original = documentOf('Operador', 'draft').replace(
+      '<w:p><w:r><w:br w:type="page"/></w:r></w:p>',
+      '<w:p/><w:p/>',
+    );
+    const saved = stabilizeReportCover(packageOf(original));
+    expect(getXml(saved)).toContain('cy="3456000"');
+    expect(getXml(saved).match(/<w:pageBreakBefore/g)).toHaveLength(1);
+    expect(stabilizeReportCover(saved)).toBe(saved);
+  });
   it('respeita quebras do Writer mesmo com espaço antes do sumário', () => {
     const base = documentOf('Operador').replace(
       frame(5760000, 4320000),

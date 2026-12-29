@@ -20,7 +20,7 @@ const text = (node: XmlNode) =>
  * contact onto a new page. Reserve space before that first save. BQS and
  * Draft have their own tighter spacing and a 408 px (107.95 mm) frame.
  */
-function coverLimit(table: XmlNode, msc: boolean): number {
+function coverLimit(table: XmlNode, msc: boolean, gap: XmlNode[]): number {
   // Count explicit breaks and wraps in the wide contact column. Keep text
   // and font sizes intact, spending 5 mm per additional line on the photo.
   let extra = 0;
@@ -35,7 +35,24 @@ function coverLimit(table: XmlNode, msc: boolean): number {
         Math.floor(Math.max(0, text(p).length - 1) / 56);
     }
   }
-  return Math.max(40, (msc ? 96 : 108) - extra * 5);
+  // Blank paragraphs before a hard break still occupy the cover. A pair
+  // of 10 pt lines on an older Draft pushed the break onto a page of its own.
+  let spacers = 0;
+  for (const block of gap) {
+    if (hasPageBreak(block)) break;
+    if (block.nodeName === 'w:p' && !text(block)) spacers++;
+  }
+  return Math.max(40, (msc ? 96 : 108) - extra * 5 - spacers * 6);
+}
+
+function hasPageBreak(n: XmlNode): boolean {
+  return (
+    all(n, 'w:sectPr').length > 0 ||
+    all(n, 'w:br').some((b) => b.getAttribute('w:type') === 'page') ||
+    all(n, 'w:pageBreakBefore').some(
+      (b) => !/^(0|false|off)$/i.test(b.getAttribute('w:val') ?? ''),
+    )
+  );
 }
 
 // Older manually edited Words relied on a full first page. Shrinking the
@@ -43,17 +60,7 @@ function coverLimit(table: XmlNode, msc: boolean): number {
 // an empty paragraph between the table and the heading, or in the heading.
 function anchorContents(gap: XmlNode[], contents: XmlNode): boolean {
   if (gap.some((n) => n.nodeName !== 'w:p' || text(n))) return false;
-  if (
-    [...gap, contents].some(
-      (n) =>
-        all(n, 'w:sectPr').length ||
-        all(n, 'w:br').some((b) => b.getAttribute('w:type') === 'page') ||
-        all(n, 'w:pageBreakBefore').some(
-          (b) => !/^(0|false|off)$/i.test(b.getAttribute('w:val') ?? ''),
-        ),
-    )
-  )
-    return false;
+  if ([...gap, contents].some(hasPageBreak)) return false;
   const existing = all(contents, 'w:pageBreakBefore')[0];
   if (existing) {
     existing.setAttribute('w:val', '1');
@@ -121,10 +128,8 @@ export function fitReportCover(zip: PizZip, measuredLimit?: number): boolean {
     !cover.some((n) => /^(?:draft|bunker quantity) survey$/i.test(text(n)))
   )
     return false;
-  const anchored = anchorContents(
-    blocks.slice(blocks.indexOf(tables[0]) + 1, contents),
-    blocks[contents]!,
-  );
+  const gap = blocks.slice(blocks.indexOf(tables[0]) + 1, contents);
+  const anchored = anchorContents(gap, blocks[contents]!);
   if (anchored) zip.file(part, xml.xml2str(doc));
   const drawings = cover.flatMap((n) => all(n, 'w:drawing'));
   const drawing = drawings[0];
@@ -135,7 +140,7 @@ export function fitReportCover(zip: PizZip, measuredLimit?: number): boolean {
   const width = Number(frame.getAttribute('cx')),
     height = Number(frame.getAttribute('cy'));
   const limit =
-    Math.min(coverLimit(tables[0], msc), measuredLimit ?? Infinity) *
+    Math.min(coverLimit(tables[0], msc, gap), measuredLimit ?? Infinity) *
     EMU_PER_MM;
   if (
     ![width, height, limit].every((x) => Number.isFinite(x) && x > 0) ||
