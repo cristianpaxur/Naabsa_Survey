@@ -11,6 +11,12 @@
  * Buffer/Storage e 100% testável.
  */
 import type ExcelJS from 'exceljs';
+import {
+  ATTENDANCE_DATE, LONG_LOG, datedAttendance, longLogOnly, mscMeasurementFields,
+  needsMscMeasurements, restoreMscMeasurements,
+} from './msc-measurements';
+import { isDeliveryYear, deliveryYear } from './draft-delivery';
+import { TWO_GRADES, recoverQuantities, remapMscQuantities, supportsMscQuantities, twoGradeLayout } from './msc-quantities';
 import type {
   ReportSpec,
   FieldDef,
@@ -148,6 +154,21 @@ export function extract(
       }
     }
   }
+  const longLog = longLogOnly(workbook, spec);
+  if (longLog === 'invalid') {
+    issues.push({ field: '__fingerprint__', cell: 'B41', level: 'error', origin: 'extraction',
+      message: 'Confira os rótulos de LOG Audit!B41:B44 e Sludge!B39:B45.' });
+    return { data, numberFormats, tables: {}, issues };
+  }
+  if (longLog) data[LONG_LOG] = true;
+  if (datedAttendance(workbook, spec)) data[ATTENDANCE_DATE] = true;
+  const twoGrades = twoGradeLayout(workbook, spec);
+  if (twoGrades === 'invalid') {
+    issues.push({ field: '__fingerprint__', cell: 'E12', level: 'error', origin: 'extraction',
+      message: 'Confira o quadro de quantidades e as referências de Qtt Sumary!E12 e E17 em Summary.' });
+    return { data, numberFormats, tables: {}, issues };
+  }
+  if (twoGrades) data[TWO_GRADES] = true;
   const compact = compactMscLayout(workbook, spec);
   if (compact === 'invalid') {
     issues.push({
@@ -187,7 +208,7 @@ export function extract(
   // faltar quando todos os seus campos são opcionais e todas as tabelas nela
   // definidas também são opcionais — caso da fase Intermediate do Draft Survey.
   const needed = new Set<string>();
-  for (const [name, field] of configuredFields(spec, variant, legacyLayout, compact)) {
+  for (const [name, field] of configuredFields(spec, variant, data)) {
     if (skipIntermediate && isDraftSurveyIntermediateField(name)) {
       data[name] = null;
       continue;
@@ -249,7 +270,9 @@ export function extract(
       continue;
     }
     const cell = ws.getCell(resolved.address);
-    const raw = normalizeWorksheetCell(cell);
+    const sourceValue = normalizeWorksheetCell(cell);
+    const raw = spec.report_type === 'draft_survey' && isDeliveryYear(name, field)
+      ? deliveryYear(sourceValue, date1904) : sourceValue;
     if (spec.report_type === 'draft_survey' && vesselFigureNotInformed(name, raw)) {
       data[name] = 'Not informed';
       continue;
@@ -434,6 +457,9 @@ export function needsReportSourceRecovery(
   extracted: Record<string, FieldValue>,
 ): boolean {
   if (spec.report_type === 'msc') return possibleLegacyLightShip(extracted.light_ship) ||
+    needsMscMeasurements(extracted) ||
+    (supportsMscQuantities(spec) && !extracted[TWO_GRADES] &&
+      (extracted.grade_2_surveyor === null || extracted.grade_3_surveyor === null)) ||
     (supportsCompactMsc(spec) && !extracted[MSC_COMPACT] && !extracted[LEGACY_LAYOUT_FIELD] &&
       extracted['flowmeter_total'] === null);
   if (spec.report_type === 'bqs')
@@ -447,6 +473,7 @@ export function needsReportSourceRecovery(
     draftSurveyIntermediateCargoSource(spec)
   ) return true;
   return collectFields(spec, variant, extracted).some(([name, field]) => {
+    if (isDeliveryYear(name, field) && (extracted.delivered == null || extracted.delivered === '')) return true;
     if ((name === 'berthing_side' || /^(int|fin)_fig_vessel$/.test(name)) && extracted[name] == null) return true;
     const source = draftSurveyPhaseTimeSources.get(name);
     return source !== undefined && usesLegacyPhaseTime(field, source, spec);
@@ -462,10 +489,13 @@ export function recoverReportSourceData(
 ): Record<string, FieldValue> {
   if (spec.report_type === 'msc') {
     const recovered = recoverMscLightShip(workbook, spec, extracted);
-    if (compactMscLayout(workbook, spec) !== true) return recovered;
-    const fresh = extract(workbook, spec, variant).data;
-    if (!fresh[MSC_COMPACT]) return recovered;
-    const data = { ...recovered, [MSC_COMPACT]: true } as Record<string, FieldValue>;
+    const latest = extract(workbook, spec, variant);
+    if (latest.issues.some(i => ['__sheet__', '__fingerprint__'].includes(i.field))) return recovered;
+    const fresh = latest.data;
+    const data = restoreMscMeasurements(workbook, recovered, fresh);
+    recoverQuantities(data, fresh);
+    if (!fresh[MSC_COMPACT]) return data;
+    data[MSC_COMPACT] = true;
     if (fresh[LEGACY_LAYOUT_FIELD]) data[LEGACY_LAYOUT_FIELD] = true;
     for (const name of [...Object.keys(compactCells), 'sludge_pumping_rate',
       'sludge_rate_surveyor', 'retained_after_discharge', 'sludge_difference_surveyor']) {
@@ -490,6 +520,15 @@ export function recoverReportSourceData(
     if (cargo !== undefined) data[DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD] = cargo;
   }
   for (const [name, field] of collectFields(spec, variant, data)) {
+    if (isDeliveryYear(name, field) && (data[name] == null || data[name] === '')) {
+      const cell = workbook.getWorksheet('Capa')?.getCell(field.cell);
+      if (cell) {
+        const raw = deliveryYear(normalizeWorksheetCell(cell), !!workbook.properties.date1904);
+        const result = coerceField(raw, field).value;
+        if (typeof result === 'number') data[name] = result;
+      }
+      continue;
+    }
     if ((name === 'berthing_side' || /^(int|fin)_fig_vessel$/.test(name)) && data[name] == null) {
       const sheet = sheetOf(field.sheet, spec);
       const cell = sheet && workbook.getWorksheet(sheet)?.getCell(field.cell);
@@ -634,9 +673,11 @@ export function resolveVariant(
 function configuredFields(
   spec: ReportSpec,
   variant: string | null,
-  legacyLayout: boolean,
-  compact: boolean,
+  data?: Record<string, FieldValue>,
 ): [string, FieldDef][] {
+  const legacyLayout = data?.[LEGACY_LAYOUT_FIELD] === true;
+  const compact = data?.[MSC_COMPACT] === true;
+  const twoGrades = data?.[TWO_GRADES] === true;
   const legacyFields = legacyLayout ? spec.source.legacy_layout?.fields : undefined;
   const fields = { ...spec.source.common.fields, ...legacyFields };
   if (compact && supportsCompactMsc(spec)) {
@@ -657,6 +698,10 @@ function configuredFields(
         row_anchor: { range: pumping ? 'B50:B56' : 'B37:B52', expect },
       };
     }
+  }
+  if (spec.report_type === 'msc') {
+    mscMeasurementFields(fields, data?.[LONG_LOG] === true, data?.[ATTENDANCE_DATE] === true, legacyLayout || compact);
+    if (twoGrades && supportsMscQuantities(spec)) remapMscQuantities(fields);
   }
   const entries = Object.entries(fields).filter(
     (entry): entry is [string, FieldDef] => entry[1] !== null,
@@ -682,7 +727,7 @@ export function collectFields(
   data?: Record<string, FieldValue>,
 ): [string, FieldDef][] {
   if (data?.[TEN_TANKS] === true) spec = expandedBargeSpec(spec);
-  const entries = configuredFields(spec, variant, data?.[LEGACY_LAYOUT_FIELD] === true, data?.[MSC_COMPACT] === true);
+  const entries = configuredFields(spec, variant, data);
   return spec.report_type === 'draft_survey' && data && !hasDraftSurveyIntermediate(data)
     ? entries.filter(([name]) => !isDraftSurveyIntermediateField(name))
     : entries;
@@ -703,6 +748,11 @@ export function resolveReportData(
     data[LEGACY_LAYOUT_FIELD] = true;
   }
   if (supportsCompactMsc(spec) && extracted[MSC_COMPACT] === true) data[MSC_COMPACT] = true;
+  if (spec.report_type === 'msc') {
+    for (const marker of [LONG_LOG, ATTENDANCE_DATE])
+      if (extracted[marker] === true) data[marker] = true;
+  }
+  if (supportsMscQuantities(spec) && extracted[TWO_GRADES] === true) data[TWO_GRADES] = true;
   if (extracted[TEN_TANKS] === true && supportsBqsTenTanks(spec)) data[TEN_TANKS] = true;
   if (draftSurveyIntermediateCargoSource(spec)) {
     data[DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD] = draftSurveyIntermediateCargo(extracted);

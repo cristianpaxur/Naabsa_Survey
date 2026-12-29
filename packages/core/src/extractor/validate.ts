@@ -9,6 +9,7 @@
  * Datas posteriores a hoje, ordem da cronologia e dígito do IMO ficam em
  * `deterministic-checks.ts` (substituem o julgamento da IA nesses pontos).
  */
+import { gradeSelectionIssues } from './msc-quantities';
 import { isPriorBargeCell } from './bqs-v3-layout';
 import type {
   ReportSpec,
@@ -74,6 +75,7 @@ export function validate(
   today?: string,
 ): Issue[] {
   const issues = validateDraftSurveyIntermediate(data, spec, variant);
+  if (spec.report_type === 'msc') issues.push(...gradeSelectionIssues(data));
   const fields = collectFields(spec, variant, data);
   const cellOf = new Map<string, string>(fields.map(([n, f]) => [n, f.cell]));
   const skipIntermediate =

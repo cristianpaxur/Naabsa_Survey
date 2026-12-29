@@ -15,7 +15,6 @@ import {
   resolveReportData,
   resolveDisplayDecimals,
   resolveVariant,
-  normalizeCell,
   recoverReportSourceData,
   DRAFT_SURVEY_SHEET_PHASES,
   DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD,
@@ -304,22 +303,9 @@ export async function buildWorkingDocx(
       throw new Error(intermediateIssues.map((issue) => issue.message).join(' '));
     }
   }
-  if (row.type_slug === 'draft_survey' && wb) {
-    if (
-      !Object.hasOwn(overrides, 'delivered') &&
-      (data['delivered'] == null || data['delivered'] === '')
-    ) {
-      const raw = normalizeCell(
-        wb.getWorksheet('Capa')?.getCell('C19').value ?? null,
-      );
-      if (raw instanceof Date) data['delivered'] = raw.getUTCFullYear();
-      else if (typeof raw === 'number' || typeof raw === 'string')
-        data['delivered'] = raw;
-    }
-  }
   const numberFormats: NumberFormatMap = {};
   const formatFields = collectFields(
-    spec, variant, spec.report_type === 'bqs' || spec.source.legacy_layout ? data : undefined,
+    spec, variant, spec.report_type === 'bqs' || spec.report_type === 'msc' ? data : undefined,
   );
   for (const [name, def] of formatFields) {
     const decimals = resolveDisplayDecimals(
@@ -329,6 +315,7 @@ export async function buildWorkingDocx(
         ? {
             ...currentExtraction?.numberFormats,
             ...row.extracted_number_formats,
+            ...(data.__msc_two_grades || data.__msc_long_log ? currentExtraction?.numberFormats : {}),
           }
         : (row.extracted_number_formats ?? {}),
       row.operator_number_formats ?? {},

@@ -64,7 +64,9 @@ export async function buildWordDraft(row: DraftSource): Promise<{
       message: 'Planilha indisponível. Confira os dados salvos e complete as tabelas do relatório.',
     });
     sections = groupBySectionOrdered(spec, variant, source, overrides,
-      { ...current?.numberFormats, ...row.extracted_number_formats }, row.operator_number_formats ?? {});
+      { ...current?.numberFormats, ...row.extracted_number_formats,
+        ...(data.__msc_two_grades || data.__msc_long_log ? current?.numberFormats : {}) },
+      row.operator_number_formats ?? {});
     const numberFormats: NumberFormatMap = {};
     for (const section of sections)
       for (const field of section.fields)
