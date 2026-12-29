@@ -1,5 +1,6 @@
 import type ExcelJS from 'exceljs';
 import type { FieldDef, FieldValue, ReportSpec } from '../types';
+import { parseDateString } from './coerce';
 
 export const LONG_LOG = '__msc_long_log';
 export const ATTENDANCE_DATE = '__msc_attendance_date';
@@ -12,6 +13,7 @@ export function datedAttendance(wb: ExcelJS.Workbook, spec: ReportSpec): boolean
   if (spec.report_type !== 'msc' || field?.type !== 'enum' || field.sheet !== 'Summary' || field.cell !== 'B16') return false;
   const c = wb.getWorksheet('Summary')?.getCell(field.cell);
   const value = c?.formula ? c.result : c?.value;
+  if (typeof value === 'string') return parseDateString(value.trim()) !== null;
   return value instanceof Date && Number.isFinite(value.getTime());
 }
 
@@ -65,6 +67,8 @@ export function mscMeasurementFields(
 export function needsMscMeasurements(data: Record<string, FieldValue>): boolean {
   return (!data[LONG_LOG] && (data.flowmeter_difference === null || data.flowmeter_accuracy === null ||
     (data.flowmeter_surveyor_total != null && data.flowmeter_surveyor_total === data.consumption_surveyor))) ||
+    (!data[ATTENDANCE_DATE] && typeof data.last_attendance === 'string' &&
+      parseDateString(data.last_attendance.trim()) !== null) ||
     data.last_attendance === null || data.sludge_disposed === null ||
     (data.grade_2_present != null && data.grade_2_surveyor == null && data.grade_3_surveyor == null) ||
     (typeof data.breadth === 'number' && data.breadth >= 150) ||

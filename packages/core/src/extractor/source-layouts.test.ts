@@ -103,6 +103,18 @@ describe('Draft · ano de entrega da capa', () => {
 });
 
 describe('MSC · medições em planilhas anteriores', () => {
+  it('aceita data textual válida no último atendimento sem liberar texto inválido', async () => {
+    const { wb, spec, summary } = await quantities();
+    const fields = spec.source.common.fields;
+    fields.last_attendance = { ...fields.last_attendance!, type: 'enum', options: ['Yes', 'No'] };
+    summary.getCell('B16').value = 'June 24, 2026';
+    const valid = runExtraction(wb, spec);
+    expect(valid.data.last_attendance).toBe('June 24, 2026');
+    expect(valid.issues.some(i => i.field === 'last_attendance')).toBe(false);
+    summary.getCell('B16').value = 'June 31, 2026';
+    expect(runExtraction(wb, spec).issues.some(i => i.field === 'last_attendance')).toBe(true);
+  });
+
   it('separa LOG completo de Sludge sem medidor independente e aceita data em Summary', async () => {
     const { wb, spec } = await quantities();
     const fields = spec.source.common.fields;
