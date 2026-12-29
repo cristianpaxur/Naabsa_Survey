@@ -35,6 +35,7 @@
 | [023](./023-client-model-fidelity/spec.md) | Fidelidade ao Word anotado do cliente (Draft Survey e MSC) | diagnóstico do BQS MV LOCARNO, fases 2 e 4; trava antes do editor | 🟠 Código e PDF validados localmente | 12/14. Revisão e trava do Word conferem o modelo do cliente; build do web sem `tests/` (T-014); confirmar desvios e decisões com o cliente e homologar |
 | [024](./024-relatorios-deterministicos/spec.md) | Regras determinísticas, IA só para fotos e recuperação de Word e PDF | incidentes de Draft Survey e XLSM de teste | 🟢 Publicada | [Verificação dos casos originais](./025-homologacao-word/validation.md). Resta a conferência das vistorias com o operador antes da emissão. |
 | [025](./025-homologacao-word/spec.md) | Homologação dos três Word e fotos do Draft no fim | modelos Word do cliente | 🟢 Homologação técnica e ativação concluídas | [Testes e publicação](./025-homologacao-word/validation.md) · BQS v5, Draft v7 e MSC v14 |
+| [026](./026-recuperacao-word/spec.md) | Recuperação de documentos em aberto | paginação e leitura das planilhas | Em verificação | [Tarefas](./026-recuperacao-word/tasks.md) |
 
 ---
 

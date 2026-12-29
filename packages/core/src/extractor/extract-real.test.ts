@@ -252,6 +252,8 @@ describe('variações reais do Draft Survey', () => {
     const [key, mapped] = Object.entries(source.map)[0]!;
     cell.value = key === key.toLowerCase() ? key.toUpperCase() : key.toLowerCase();
     expect(resolveVariant(wb, spec.spec).variant).toBe(mapped);
+    cell.value = '  DisCHARging ';
+    expect(resolveVariant(wb, spec.spec)).toEqual({ variant: 'discharge' });
     cell.value = 'constructor';
     expect(resolveVariant(wb, spec.spec).issue?.field).toBe('__variant__');
   });

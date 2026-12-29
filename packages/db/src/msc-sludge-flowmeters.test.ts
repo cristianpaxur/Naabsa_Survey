@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import {
   collectFields,
+  recoverReportSourceData,
   resolveReportData,
   runExtraction,
   validateSpec,
@@ -184,6 +185,44 @@ describe('0031 — MSC Sludge Disposal, production rate and flowmeters', () => {
         consumption_flowmeter_percentage: null,
         flowmeter_difference: 0,
       });
+      // Terceiro layout. A linha D42 agora é uma taxa e D43 é volume retido.
+      for (const [cell, value] of Object.entries({
+        B30: 'Per Logbook', B31: 'Per Flowmeter', B32: 'Flowmeter Discrepancy',
+        B33: 'Flowmeter Accourancy', B36: 'REMARKS:',
+        E30: 13, E31: 11, E32: -2, E33: -18.18,
+      })) {
+        log.unMergeCells(cell);
+        log.getCell(cell).value = value;
+      }
+      for (const [cell, value] of Object.entries({
+        B37: 'SURVEYOR FIGURES', B41: 'Difference btw logbook and FLM',
+        B42: 'Sludge Rate Production', B43: 'Sludge retained',
+        B45: '', B52: '', B53: 'Sludge rate - Pumping - m3/h',
+        D42: 2.5, D43: 41, E53: 22.5,
+      })) {
+        sludge.unMergeCells(cell);
+        sludge.getCell(cell).value = value;
+        sludge.getCell(cell).numFmt = 'General';
+      }
+      const compact = runExtraction(workbook, active.spec).data;
+      expect(compact).toMatchObject({
+        flowmeter_logbook_total: 13, flowmeter_total: 11,
+        flowmeter_difference: -2, flowmeter_accuracy: -18.18,
+        sludge_pumping_rate: 22.5, sludge_rate_surveyor: 2.5, retained_after_discharge: 41,
+      });
+      expect(compact).not.toHaveProperty('flowmeter_surveyor_total');
+      expect(compact).not.toHaveProperty('consumption_flowmeter_difference');
+      const restored = recoverReportSourceData(workbook, active.spec, null, {
+        ...result.data, sludge_pumping_rate: null, captain: 'Saved',
+      });
+      const effective = resolveReportData(active.spec, null, restored, { flowmeter_total: 0 });
+      expect(effective).toMatchObject({ captain: 'Saved', sludge_pumping_rate: 22.5, flowmeter_total: 0 });
+      expect(effective).not.toHaveProperty('consumption_flowmeter_percentage');
+      expect(Object.fromEntries(collectFields(active.spec, null, effective)).flowmeter_total?.cell).toBe('E31');
+      log.getCell('B31').value = 'Unknown';
+      expect(runExtraction(workbook, active.spec).issues).toContainEqual(
+        expect.objectContaining({ field: '__fingerprint__', level: 'error' }),
+      );
     } finally {
       await db.close();
     }

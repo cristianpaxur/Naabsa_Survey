@@ -41,6 +41,40 @@ import {
 
 // Keep the detected layout with the extracted values for review and rebuilding.
 const LEGACY_LAYOUT_FIELD = '__legacy_layout';
+const MSC_COMPACT = '__msc_compact';
+const compactCells: Record<string, string> = {
+  flowmeter_logbook_total: 'E30',
+  flowmeter_total: 'E31',
+  flowmeter_difference: 'E32',
+  flowmeter_accuracy: 'E33',
+};
+
+function supportsCompactMsc(spec: ReportSpec): boolean {
+  const field = spec.source.common.fields['flowmeter_total'];
+  return spec.report_type === 'msc' && field?.sheet === 'LOG Audit' &&
+    (field.cell === 'E37' || (field.cell === 'E42' && !!spec.source.legacy_layout));
+}
+
+// O quadro compacto tem um único total de flowmeter. D42 e D43 podem
+// conter taxa e volume retido, nunca uma segunda medição do flowmeter.
+function compactMscLayout(wb: ExcelJS.Workbook, spec: ReportSpec): boolean | 'invalid' {
+  if (!supportsCompactMsc(spec)) return false;
+  const label = (sheet: string, cell: string) =>
+    normalizeRowLabel(wb.getWorksheet(sheet)?.getCell(cell).text ?? '');
+  const log = (cell: string) => label('LOG Audit', cell);
+  if (log('B30') !== 'per logbook' && log('B31') !== 'per flowmeter') return false;
+  if (log('B30') !== 'per logbook' || log('B31') !== 'per flowmeter' ||
+      log('B32') !== 'flowmeter discrepancy' ||
+      !['flowmeter accourancy', 'flowmeter accuracy'].includes(log('B33')) ||
+      log('B36') !== 'remarks:') return 'invalid';
+  const matches = [36, 37, 39].filter(row =>
+    label('Sludge', 'B' + row) === 'surveyor figures' &&
+    label('Sludge', 'B' + (row + 4)) === 'difference btw logbook and flm' &&
+    label('Sludge', 'B' + (row + 5)) === 'sludge rate production' &&
+    label('Sludge', 'B' + (row + 6)) === 'sludge retained');
+  return matches.length === 1 ? true : 'invalid';
+}
+
 const BQS_VESSEL_CLOSE_VAC = 'vessel_close_vac';
 
 interface DraftSurveyPhaseTimeSource {
@@ -114,9 +148,19 @@ export function extract(
       }
     }
   }
-  const legacyLayout = spec.source.legacy_layout?.fingerprints.every(
-    (fingerprint) => matchesSheetLabel(workbook, spec, fingerprint),
-  ) ?? false;
+  const compact = compactMscLayout(workbook, spec);
+  if (compact === 'invalid') {
+    issues.push({
+      field: '__fingerprint__', cell: 'B30', level: 'error', origin: 'extraction',
+      message: 'Confira as linhas de consumo em LOG Audit e o quadro SURVEYOR FIGURES de Sludge.',
+    });
+    return { data, numberFormats, tables: {}, issues };
+  }
+  if (compact) data[MSC_COMPACT] = true;
+  const legacyLayout = !!spec.source.legacy_layout && (compact ||
+    spec.source.legacy_layout.fingerprints.every(
+      (fingerprint) => matchesSheetLabel(workbook, spec, fingerprint),
+    ));
   const layoutMismatch = legacyLayout
     ? undefined
     : spec.source.layout_fingerprints?.find(
@@ -143,7 +187,7 @@ export function extract(
   // faltar quando todos os seus campos são opcionais e todas as tabelas nela
   // definidas também são opcionais — caso da fase Intermediate do Draft Survey.
   const needed = new Set<string>();
-  for (const [name, field] of configuredFields(spec, variant, legacyLayout)) {
+  for (const [name, field] of configuredFields(spec, variant, legacyLayout, compact)) {
     if (skipIntermediate && isDraftSurveyIntermediateField(name)) {
       data[name] = null;
       continue;
@@ -389,7 +433,9 @@ export function needsReportSourceRecovery(
   variant: string | null,
   extracted: Record<string, FieldValue>,
 ): boolean {
-  if (spec.report_type === 'msc') return possibleLegacyLightShip(extracted.light_ship);
+  if (spec.report_type === 'msc') return possibleLegacyLightShip(extracted.light_ship) ||
+    (supportsCompactMsc(spec) && !extracted[MSC_COMPACT] && !extracted[LEGACY_LAYOUT_FIELD] &&
+      extracted['flowmeter_total'] === null);
   if (spec.report_type === 'bqs')
     return (supportsBqsTenTanks(spec) && !extracted[TEN_TANKS]) || (
       typeof extracted[BQS_VESSEL_CLOSE_VAC] === 'number' &&
@@ -414,7 +460,19 @@ export function recoverReportSourceData(
   variant: string | null,
   extracted: Record<string, FieldValue>,
 ): Record<string, FieldValue> {
-  if (spec.report_type === 'msc') return recoverMscLightShip(workbook, spec, extracted);
+  if (spec.report_type === 'msc') {
+    const recovered = recoverMscLightShip(workbook, spec, extracted);
+    if (compactMscLayout(workbook, spec) !== true) return recovered;
+    const fresh = extract(workbook, spec, variant).data;
+    if (!fresh[MSC_COMPACT]) return recovered;
+    const data = { ...recovered, [MSC_COMPACT]: true } as Record<string, FieldValue>;
+    if (fresh[LEGACY_LAYOUT_FIELD]) data[LEGACY_LAYOUT_FIELD] = true;
+    for (const name of [...Object.keys(compactCells), 'sludge_pumping_rate',
+      'sludge_rate_surveyor', 'retained_after_discharge', 'sludge_difference_surveyor']) {
+      if (Object.hasOwn(fresh, name)) data[name] = fresh[name] ?? null;
+    }
+    return data;
+  }
   if (spec.report_type === 'bqs') {
     const recovered = recoverBqsVesselCloseVac(workbook, spec, extracted);
     if (!supportsBqsTenTanks(spec) || extracted[TEN_TANKS] === true) return recovered;
@@ -553,7 +611,11 @@ export function resolveVariant(
   }
   const raw = normalizeWorksheetCell(ws.getCell(vs.cell));
   const key = raw === null ? '' : String(raw).trim();
-  const mapped = Object.entries(vs.map).find(([name]) => name.trim().toLowerCase() === key.toLowerCase())?.[1];
+  const lookup = (label: string) =>
+    Object.entries(vs.map).find(([name]) => name.trim().toLowerCase() === label)?.[1];
+  const mapped = lookup(key.toLowerCase()) ??
+    (spec.report_type === 'draft_survey' && key.toLowerCase() === 'discharging'
+      ? lookup('discharge') : undefined);
   if (mapped === undefined) {
     return {
       variant: null,
@@ -573,9 +635,30 @@ function configuredFields(
   spec: ReportSpec,
   variant: string | null,
   legacyLayout: boolean,
+  compact: boolean,
 ): [string, FieldDef][] {
   const legacyFields = legacyLayout ? spec.source.legacy_layout?.fields : undefined;
-  const entries = Object.entries({ ...spec.source.common.fields, ...legacyFields }).filter(
+  const fields = { ...spec.source.common.fields, ...legacyFields };
+  if (compact && supportsCompactMsc(spec)) {
+    for (const [name, cell] of Object.entries(compactCells)) {
+      const field = fields[name];
+      if (field?.sheet === 'LOG Audit') fields[name] = { ...field, cell };
+    }
+    for (const [name, expect] of Object.entries({
+      sludge_pumping_rate: 'Sludge rate - Pumping - m3/h',
+      sludge_rate_surveyor: 'Sludge Rate Production',
+      retained_after_discharge: 'Sludge retained',
+    })) {
+      const field = spec.source.common.fields[name];
+      if (field?.sheet !== 'Sludge') continue;
+      const pumping = name === 'sludge_pumping_rate';
+      fields[name] = {
+        ...field, cell: pumping ? 'E53' : name === 'sludge_rate_surveyor' ? 'D42' : 'D43',
+        row_anchor: { range: pumping ? 'B50:B56' : 'B37:B52', expect },
+      };
+    }
+  }
+  const entries = Object.entries(fields).filter(
     (entry): entry is [string, FieldDef] => entry[1] !== null,
   );
   if (variant !== null) {
@@ -599,7 +682,7 @@ export function collectFields(
   data?: Record<string, FieldValue>,
 ): [string, FieldDef][] {
   if (data?.[TEN_TANKS] === true) spec = expandedBargeSpec(spec);
-  const entries = configuredFields(spec, variant, data?.[LEGACY_LAYOUT_FIELD] === true);
+  const entries = configuredFields(spec, variant, data?.[LEGACY_LAYOUT_FIELD] === true, data?.[MSC_COMPACT] === true);
   return spec.report_type === 'draft_survey' && data && !hasDraftSurveyIntermediate(data)
     ? entries.filter(([name]) => !isDraftSurveyIntermediateField(name))
     : entries;
@@ -619,6 +702,7 @@ export function resolveReportData(
   if (spec.source.legacy_layout && extracted[LEGACY_LAYOUT_FIELD] === true) {
     data[LEGACY_LAYOUT_FIELD] = true;
   }
+  if (supportsCompactMsc(spec) && extracted[MSC_COMPACT] === true) data[MSC_COMPACT] = true;
   if (extracted[TEN_TANKS] === true && supportsBqsTenTanks(spec)) data[TEN_TANKS] = true;
   if (draftSurveyIntermediateCargoSource(spec)) {
     data[DRAFT_SURVEY_INTERMEDIATE_CARGO_FIELD] = draftSurveyIntermediateCargo(extracted);
