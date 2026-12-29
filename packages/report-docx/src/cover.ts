@@ -88,6 +88,53 @@ function anchorContents(gap: XmlNode[], contents: XmlNode): boolean {
   return true;
 }
 
+// A legacy Writer export can retain the 1 pt section carrier even when
+// the final PAGEREF already ends the front section. Only that exact empty
+// carrier immediately before the first report heading can be discarded.
+function removeDuplicateSection(blocks: XmlNode[], contents: number): boolean {
+  const first = blocks.findIndex(
+    (n, i) =>
+      i > contents &&
+      n.nodeName === 'w:p' &&
+      (all(n, 'w:bookmarkStart').some((mark) =>
+        /^(?:[a-z]+_)?s1$/i.test(mark.getAttribute('w:name') ?? ''),
+      ) ||
+        /^(?:1[.]?\s*)?Background$/i.test(text(n))),
+  );
+  if (first < contents + 3) return false;
+  const entry = blocks[first - 2]!,
+    carrier = blocks[first - 1]!;
+  if (
+    ![entry, carrier].every((n) => {
+      const sections = all(n, 'w:sectPr');
+      return (
+        n.nodeName === 'w:p' &&
+        sections.length === 1 &&
+        all(sections[0]!, 'w:type')[0]?.getAttribute('w:val') === 'nextPage'
+      );
+    })
+  )
+    return false;
+  if (
+    !all(entry, 'w:instrText').some((n) =>
+      /\bPAGEREF\b/i.test(n.textContent ?? ''),
+    )
+  )
+    return false;
+  if (!all(carrier, 'w:sz').some((n) => n.getAttribute('w:val') === '2'))
+    return false;
+  for (const child of Array.from(carrier.childNodes)) {
+    if (child.nodeName === 'w:pPr') continue;
+    if (
+      child.nodeName !== 'w:r' ||
+      Array.from(child.childNodes).some((n) => n.nodeName !== 'w:rPr')
+    )
+      return false;
+  }
+  carrier.parentNode!.removeChild(carrier);
+  return true;
+}
+
 /** Keep the contacts on the cover and the index on its own page. Never upscale. */
 export function fitReportCover(zip: PizZip, measuredLimit?: number): boolean {
   const source = zip.file(part)?.asText();
@@ -130,13 +177,14 @@ export function fitReportCover(zip: PizZip, measuredLimit?: number): boolean {
     return false;
   const gap = blocks.slice(blocks.indexOf(tables[0]) + 1, contents);
   const anchored = anchorContents(gap, blocks[contents]!);
-  if (anchored) zip.file(part, xml.xml2str(doc));
+  const changed = removeDuplicateSection(blocks, contents) || anchored;
+  if (changed) zip.file(part, xml.xml2str(doc));
   const drawings = cover.flatMap((n) => all(n, 'w:drawing'));
   const drawing = drawings[0];
   if (drawings.length !== 1 || !drawing || !all(drawing, 'a:blip').length)
-    return anchored;
+    return changed;
   const frame = all(drawing, 'wp:extent')[0];
-  if (!frame) return anchored;
+  if (!frame) return changed;
   const width = Number(frame.getAttribute('cx')),
     height = Number(frame.getAttribute('cy'));
   const limit =
@@ -146,7 +194,7 @@ export function fitReportCover(zip: PizZip, measuredLimit?: number): boolean {
     ![width, height, limit].every((x) => Number.isFinite(x) && x > 0) ||
     height <= limit
   )
-    return anchored;
+    return changed;
   const fittedWidth = String(Math.round((width * limit) / height));
   const transforms = all(drawing, 'a:xfrm').flatMap((n) => all(n, 'a:ext'));
   for (const size of [frame, ...transforms]) {

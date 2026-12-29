@@ -119,6 +119,39 @@ describe('Capa depois do salvamento nativo', () => {
     expect(getXml(saved).match(/<w:pageBreakBefore/g)).toHaveLength(1);
     expect(stabilizeReportCover(saved)).toBe(saved);
   });
+  it('descarta apenas a seção vazia duplicada após a última entrada do sumário', () => {
+    const section =
+      '<w:pPr><w:sectPr><w:type w:val="nextPage"/></w:sectPr></w:pPr>';
+    const entry =
+      '<w:p>' +
+      section +
+      '<w:hyperlink w:anchor="s6"><w:r><w:instrText> PAGEREF s6 </w:instrText><w:t>Attachment</w:t></w:r></w:hyperlink></w:p>';
+    const empty =
+      '<w:p>' + section + '<w:r><w:rPr><w:sz w:val="2"/></w:rPr></w:r></w:p>';
+    const first =
+      '<w:p><w:bookmarkStart w:name="s1"/><w:r><w:t>Background</w:t></w:r></w:p>';
+    const base = documentOf('Operador', 'draft').replace(
+      frame(5760000, 4320000),
+      frame(3200000, 2400000),
+    );
+    const build = (middle: string) =>
+      base.replace(
+        paragraph('Contents'),
+        paragraph('Contents') + entry + middle + first,
+      );
+    const fixed = stabilizeReportCover(packageOf(build(empty)));
+    expect(getXml(fixed)).toBe(build(''));
+    expect(stabilizeReportCover(fixed)).toBe(fixed);
+    for (const other of [
+      empty.replace('</w:r>', '<w:t>Nota</w:t></w:r>'),
+      empty.replace('</w:r>', '<w:drawing/></w:r>'),
+      empty.replace('nextPage', 'continuous'),
+      empty.replace('</w:p>', '<w:bookmarkStart w:name="manual"/></w:p>'),
+    ]) {
+      const original = packageOf(build(other));
+      expect(stabilizeReportCover(original)).toBe(original);
+    }
+  });
   it('respeita quebras do Writer mesmo com espaço antes do sumário', () => {
     const base = documentOf('Operador').replace(
       frame(5760000, 4320000),
