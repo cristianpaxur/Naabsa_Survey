@@ -37,7 +37,7 @@
 | [025](./025-homologacao-word/spec.md) | Homologação dos três Word e fotos do Draft no fim | modelos Word do cliente | 🟢 Homologação técnica e ativação concluídas | [Testes e publicação](./025-homologacao-word/validation.md) · BQS v5, Draft v7 e MSC v14 |
 | [026](./026-recuperacao-word/spec.md) | Recuperação de documentos em aberto | paginação e leitura das planilhas | 🟢 35 relatórios em edição para conferência | [Validação em produção](./026-recuperacao-word/validation.md) |
 | [027](./027-leitura-originais/spec.md) | Conferência de pendências nos arquivos de origem | MSC e Draft Survey | Concluída | [Tarefas](./027-leitura-originais/tasks.md) |
-| [028](./028-paginacao-apos-salvar/spec.md) | Paginação depois de salvar no editor | MSC, Draft Survey e BQS | Em verificação | [Tarefas](./028-paginacao-apos-salvar/tasks.md) |
+| [028](./028-paginacao-apos-salvar/spec.md) | Paginação depois de salvar no editor | MSC, Draft Survey e BQS | Concluída | [Tarefas](./028-paginacao-apos-salvar/tasks.md) |
 
 ---
 
