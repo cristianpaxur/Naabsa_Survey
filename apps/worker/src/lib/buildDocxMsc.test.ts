@@ -671,6 +671,32 @@ describe('buildReportDocxMsc — template values and dynamic content', () => {
       expect(text).toContain(expected);
     expect(text).not.toContain('1,250.000');
   });
+  it.each(['__msc_compact', '__msc_long_log'])(
+    'uses the single meter and the signed Excel difference without inferring a percentage (%s)',
+    async (marker) => {
+      const lines = paragraphs(await xmlOf({
+        data: {
+          [marker]: true,
+          flowmeter_logbook_total: 1825.08, flowmeter_total: 1.85458338,
+          flowmeter_difference: -1823.22541662, flowmeter_accuracy: -98309.16400318439,
+          consumption_surveyor: 1797.4782279664, sludge_difference_surveyor: 1795.6236445864,
+          flowmeter_surveyor_total: 2.0934885, consumption_flowmeter_difference: 47.84,
+          consumption_flowmeter_percentage: null,
+          retained_after_discharge: 47.84, sludge_rate_surveyor: 2.0934885,
+        },
+        numberFormats: { consumption_surveyor: 2, sludge_difference_surveyor: 2,
+          retained_after_discharge: 2, sludge_rate_surveyor: 2 },
+      })).map(textOf);
+      expect(lines).toEqual(expect.arrayContaining([
+        expect.stringMatching(/Logbook.*1,825\.080.*Soundings.*1,797\.48/),
+        expect.stringMatching(/Flowmeters.*1\.855.*Flowmeters.*1\.855/),
+        expect.stringMatching(/Dif.*-1,823\.225.*-98,309\.16.*Dif.*1,795\.62 mt or N\/A/),
+        expect.stringMatching(/Quantity retained.*47\.84/),
+        expect.stringMatching(/Sludge rate production.*2\.09 %/),
+      ]));
+    },
+  );
+
   it('prints the pumping rate in 3.5 and the two independent flowmeter comparisons in 3.7', async () => {
     const xml = await xmlOf({
       data: {

@@ -174,8 +174,20 @@ function normalName(raw: FieldValue | undefined): string {
     },
   );
 }
+function usesSingleMeter(data: Record<string, FieldValue>): boolean {
+  return data.__msc_compact === true || data.__msc_long_log === true;
+}
+
 function templateData(input: DocxInputMsc): Record<string, string> {
   const data = { ...input.data };
+  const singleMeter = usesSingleMeter(data);
+  if (singleMeter) {
+    // Sludge already contains the signed difference. An absent percentage
+    // has no source in these layouts. Never infer one from a second meter.
+    delete data.flowmeter_surveyor_total;
+    delete data.consumption_flowmeter_difference;
+    delete data.consumption_flowmeter_percentage;
+  }
   const flowmeter = Object.hasOwn(data, 'flowmeter_surveyor_total')
     ? data['flowmeter_surveyor_total']
     : data['flowmeter_total'];
@@ -187,6 +199,7 @@ function templateData(input: DocxInputMsc): Record<string, string> {
   // The source report uses (flowmeter - soundings) / flowmeter, matching
   // LOG Audit's logbook comparison. Derive before formatting or rounding.
   if (
+    !singleMeter &&
     !Object.hasOwn(data, 'consumption_flowmeter_difference') &&
     finite(flowmeter) &&
     finite(soundings)
@@ -226,6 +239,9 @@ function templateData(input: DocxInputMsc): Record<string, string> {
     input.data['contact_manager_name'],
     'Capt. Robert Masse',
   );
+  if (singleMeter) {
+    result['consumption_flowmeter_difference'] = result['sludge_difference_surveyor'] ?? '—';
+  }
   result['flowmeter_soundings'] ??= result['consumption_surveyor'] ?? '—';
   result['flowmeter_surveyor_total'] ??= result['flowmeter_total'] ?? '—';
   const actor = /^(\d+)(st|nd|rd|th)(.*)$/i.exec(
@@ -474,6 +490,7 @@ function alignSurveyorFigures(doc: XmlDocument): void {
   }
 }
 function percentageNotApplicable(data: Record<string, FieldValue>): boolean {
+  if (usesSingleMeter(data)) return true;
   const total = Object.hasOwn(data, 'flowmeter_surveyor_total')
     ? data['flowmeter_surveyor_total'] : data['flowmeter_total'];
   return total === 0 && !Object.hasOwn(data, 'consumption_flowmeter_percentage');

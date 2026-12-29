@@ -53,6 +53,10 @@ export function mscMeasurementFields(
       fields[name] = { ...f, cell, row_anchor: { range, expect } };
   }
   if (!long) return;
+  const previous = fields.sludge_difference_surveyor ?? fields.consumption_flowmeter_difference;
+  if (previous?.sheet === 'Sludge' && previous.type === 'number') {
+    fields.sludge_difference_surveyor = { ...previous, cell: 'D43', row_anchor: undefined };
+  }
   for (const name of comparison) delete fields[name];
   for (const [i, name] of logRows.entries()) {
     const f = fields[name];
@@ -65,7 +69,8 @@ export function mscMeasurementFields(
 }
 
 export function needsMscMeasurements(data: Record<string, FieldValue>): boolean {
-  return (!data[LONG_LOG] && (data.flowmeter_difference === null || data.flowmeter_accuracy === null ||
+  return ((data.__msc_compact === true || data[LONG_LOG] === true) && comparison.some(k => Object.hasOwn(data, k))) ||
+    (!data[LONG_LOG] && (data.flowmeter_difference === null || data.flowmeter_accuracy === null ||
     (data.flowmeter_surveyor_total != null && data.flowmeter_surveyor_total === data.consumption_surveyor))) ||
     (!data[ATTENDANCE_DATE] && typeof data.last_attendance === 'string' &&
       parseDateString(data.last_attendance.trim()) !== null) ||
@@ -83,10 +88,14 @@ export function restoreMscMeasurements(
     result[ATTENDANCE_DATE] = true;
     result.last_attendance = fresh.last_attendance ?? null;
   }
+  // A previous import may have interpreted rate and retained volume as
+  // separate flowmeter readings. They do not belong to either single-meter layout.
+  if (fresh[LONG_LOG] === true || fresh.__msc_compact === true) {
+    for (const name of comparison) delete result[name];
+  }
   if (fresh[LONG_LOG] === true) {
     result[LONG_LOG] = true;
-    for (const name of comparison) delete result[name];
-    for (const name of [...logRows, 'sludge_rate_surveyor', 'retained_after_discharge'])
+    for (const name of [...logRows, 'sludge_difference_surveyor', 'sludge_rate_surveyor', 'retained_after_discharge'])
       if (Object.hasOwn(fresh, name)) result[name] = fresh[name] ?? null;
   }
   // O importador antigo removia o ponto decimal destes textos como se

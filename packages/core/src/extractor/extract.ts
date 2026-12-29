@@ -684,6 +684,16 @@ function configuredFields(
   const fields = { ...spec.source.common.fields, ...legacyFields };
   if (fixedSludgeSources(spec)) anchorSludgeSources(fields);
   if (compact && supportsCompactMsc(spec)) {
+    const difference = fields.sludge_difference_surveyor ?? fields.consumption_flowmeter_difference;
+    if (difference?.sheet === 'Sludge' && difference.type === 'number') {
+      fields.sludge_difference_surveyor = {
+        ...difference, cell: 'D41',
+        row_anchor: { range: 'B37:B52', expect: 'Difference btw logbook and FLM' },
+      };
+    }
+    delete fields.flowmeter_surveyor_total;
+    delete fields.consumption_flowmeter_difference;
+    delete fields.consumption_flowmeter_percentage;
     for (const [name, cell] of Object.entries(compactCells)) {
       const field = fields[name];
       if (field?.sheet === 'LOG Audit') fields[name] = { ...field, cell };

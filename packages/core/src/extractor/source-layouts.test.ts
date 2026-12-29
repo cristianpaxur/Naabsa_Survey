@@ -66,6 +66,37 @@ describe('MSC · quadro de dois combustíveis', () => {
     expect(old.grade_2_vrs).toBe(12);
     expect(Object.fromEntries(collectFields(spec, null, result)).sludge_surveyor?.cell).toBe('F22');
   });
+  it('remove resíduos da segunda leitura ao recuperar o quadro compacto e conserva os zeros da fonte', async () => {
+    const { wb, spec } = await quantities();
+    const fields = spec.source.common.fields;
+    for (const [index, name] of ['flowmeter_logbook_total', 'flowmeter_total', 'flowmeter_difference', 'flowmeter_accuracy'].entries()) {
+      fields[name] = { type: 'number', sheet: 'LOG Audit', cell: 'E' + (36 + index), label: name, section: 'Flowmeter' };
+    }
+    const set = (sheet: string, entries: Record<string, ExcelJS.CellValue>) => {
+      const ws = wb.getWorksheet(sheet)!;
+      for (const [addr, value] of Object.entries(entries)) {
+        ws.unMergeCells(addr);
+        ws.getCell(addr).value = value;
+        ws.getCell(addr).numFmt = 'General';
+      }
+    };
+    set('LOG Audit', { B30: 'Per Logbook', B31: 'Per Flowmeter', B32: 'Flowmeter Discrepancy',
+      B33: 'Flowmeter Accourancy', B36: 'REMARKS:', E30: 1825.08, E31: 1.85458338,
+      E32: -1823.22541662, E33: -98309.16400318439 });
+    set('Sludge', { B37: 'SURVEYOR FIGURES', B40: 'Log book Consumption', B41: 'Difference btw logbook and FLM',
+      B42: 'Sludge Rate Production', B43: 'Sludge retained', D41: 0, D42: 2.09, D43: 47.84 });
+    fields.consumption_flowmeter_difference = { type: 'number', sheet: 'Sludge', cell: 'D43', label: 'Dif', section: 'Flowmeter' };
+    const saved = { __msc_compact: true, flowmeter_surveyor_total: 2.09, consumption_flowmeter_difference: 47.84,
+      consumption_flowmeter_percentage: null, flowmeter_total: null, grade_2_surveyor: null };
+    expect(needsReportSourceRecovery(spec, null, { ...saved, flowmeter_total: 1, grade_2_surveyor: 2 })).toBe(true);
+    const recovered = recoverReportSourceData(wb, spec, null, saved);
+    expect(recovered).toMatchObject({ __msc_compact: true, flowmeter_logbook_total: 1825.08,
+      flowmeter_total: 1.85458338, grade_2_surveyor: 125, sludge_difference_surveyor: 0 });
+    expect(recovered).not.toHaveProperty('flowmeter_surveyor_total');
+    expect(recovered).not.toHaveProperty('consumption_flowmeter_difference');
+    expect(recovered).not.toHaveProperty('consumption_flowmeter_percentage');
+    expect(saved.flowmeter_surveyor_total).toBe(2.09);
+  });
   it('aponta conflito com Summary sem atribuir os valores de R VLS a R HS', async () => {
     const { wb, spec, summary } = await quantities();
     summary.getCell('C9').value = 'YES';
@@ -135,11 +166,12 @@ describe('MSC · medições em planilhas anteriores', () => {
       B44: 'Flowmeter Accourancy', E41: 120, E42: 115, E43: -5, E44: -4.35 });
     set('Sludge', { B39: 'SURVEYOR FIGURES', B42: 'Log book Consumption',
       B43: 'Difference btw logbook and FLM', B44: 'Sludge Rate Production', B45: 'Sludge retained',
-      D42: 112, D44: 2.64, D45: 43.42 });
+      D42: 112, D43: -3, D44: 2.64, D45: 43.42 });
     const { data, issues } = runExtraction(wb, spec);
     expect(issues.some(i => i.field === 'last_attendance')).toBe(false);
     expect(data).toMatchObject({ last_attendance: '2026-10-16', flowmeter_total: 115,
       sludge_rate_surveyor: 2.64, retained_after_discharge: 43.42 });
+    expect(data.sludge_difference_surveyor).toBe(-3);
     expect(data).not.toHaveProperty('flowmeter_surveyor_total');
     expect(data).not.toHaveProperty('consumption_flowmeter_percentage');
     const saved = { breadth: 256, depth: 1370, last_attendance: null, flowmeter_total: 82, sludge_rate_surveyor: 43.42 };
