@@ -95,6 +95,24 @@ beforeEach(() => {
   state.dbError = false;
 });
 describe('WOPI PutFile publica somente após CAS confirmado', () => {
+  it('reaplica a folga da capa na gravação nativa sem perder edições ou gerar outra revisão ao fechar', async () => {
+    const zip = new PizZip();
+    const p = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    zip.file('word/document.xml', '<w:document xmlns:w="w" xmlns:wp="wp" xmlns:a="a"><w:body>' +
+      p('Survey Report') + '<w:p><w:bookmarkStart w:name="msc_cover"/><w:r><w:drawing>' +
+      '<wp:inline><wp:extent cx="5759880" cy="4319905"/><a:blip/></wp:inline></w:drawing></w:r></w:p>' +
+      p('PERSON / COMPANIES CONTACTED') + '<w:tbl><w:tr><w:tc>' + p('Texto preservado') +
+      '</w:tc></w:tr></w:tbl>' + p('Contents') + '</w:body></w:document>');
+    const upload = zip.generate({ type: 'nodebuffer' });
+    const params = Promise.resolve({ id: 'r1' });
+    expect((await POST(request(new Uint8Array(upload)), { params })).status).toBe(200);
+    const saved = state.objects.get(state.report.working_docx_path as string)!;
+    const xml = new PizZip(saved).file('word/document.xml')!.asText();
+    expect(xml).toContain('Texto preservado');
+    expect(xml).toContain('cy="3456000"');
+    expect((await POST(request(new Uint8Array(upload), true), { params })).status).toBe(200);
+    expect(state.report.working_docx_revision).toBe(6);
+  });
   it('preserves prior fonts before publishing the edited revision', async () => {
     vi.mocked(preserveBqsFonts).mockImplementation((body, previous) => {
       expect(body.toString()).toBe('LAST MANUAL EDIT');

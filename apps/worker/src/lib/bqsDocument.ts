@@ -1,3 +1,4 @@
+import { stabilizeReportCover } from '@naabsa/report-docx/cover';
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import PizZip from 'pizzip';
@@ -148,7 +149,15 @@ export async function paginateBqsDocx(
   docx: Buffer,
   measure = measureBqsPages,
 ): Promise<Buffer> {
+  docx = stabilizeReportCover(docx);
   let pages = await measure(docx);
+  for (const height of [96, 80, 64, 48]) {
+    if (pages.bqs_cover_end === 1) break;
+    const fitted = stabilizeReportCover(docx, height);
+    if (fitted === docx) continue;
+    docx = fitted;
+    pages = await measure(docx);
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     if (pages.bqs_cover_end !== 1)
       throw new Error('BQS: contatos da capa excedem uma página.');

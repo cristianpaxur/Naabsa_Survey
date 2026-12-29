@@ -362,8 +362,7 @@ describe.skipIf(process.env['RUN_LO_TESTS'] !== '1')(
       if (runtimeDir) await rm(runtimeDir, { recursive: true, force: true });
     });
 
-    // The original two contact lines fit with native Arial on Windows.
-    // Force genuine overflow even there so both native tests exercise resizing.
+    // Long contacts must now fit on the first pass, including after photo replacement.
     const longCompany = 'MSC SHIPMANAGEMENT LIMITED, LIMASSOL, CYPRUS, ' +
       'MARINE OPERATIONS AND TECHNICAL MANAGEMENT DEPARTMENT, ' +
       'SOUTH ATLANTIC REGIONAL OFFICE, PORT SERVICES AND AGENCY DIVISION, ' +
@@ -423,7 +422,7 @@ describe.skipIf(process.env['RUN_LO_TESTS'] !== '1')(
         return pages;
       };
       const fitted = await fitMscCoverContacts(refreshed, measure);
-      expect(measurements[0]!['msc_cover_contacts_end']).toBeGreaterThan(1);
+      expect(measurements[0]!['msc_cover_contacts_end']).toBe(1);
       expect(fitted.pages['msc_cover_contacts_end']).toBe(1);
       const docx = updateMscTocPages(fitted.docx, fitted.pages);
       expect(await measure(docx)).toEqual(fitted.pages);
@@ -513,7 +512,7 @@ describe.skipIf(process.env['RUN_LO_TESTS'] !== '1')(
             (await converter.measureBookmarkPages(pass1))[
               'msc_cover_contacts_end'
             ],
-          ).toBeGreaterThan(1);
+          ).toBe(1);
         const docx = await buildPaginatedDocxMsc(caseInput, {
           build: buildReportDocxMsc,
           measure: converter.measureBookmarkPages,

@@ -1,3 +1,4 @@
+import { stabilizeReportCover } from '@naabsa/report-docx/cover';
 import Docxtemplater from 'docxtemplater';
 import PizZip from 'pizzip';
 import {
@@ -152,9 +153,9 @@ export async function fitMscCoverContacts(
   docx: Buffer,
   measure: (docx: Buffer) => Promise<Record<string, number>> = measureMscPages,
 ): Promise<{ docx: Buffer; pages: Record<string, number> }> {
-  let candidate = docx;
-  for (const height of [undefined, 104, 88, 72]) {
-    if (height != null) candidate = fitMscCoverPhoto(docx, height);
+  let candidate = stabilizeReportCover(docx);
+  for (const height of [undefined, 88, 72, 56]) {
+    if (height != null) candidate = fitMscCoverPhoto(candidate, height);
     const pages = await measure(candidate);
     requireMeasuredPages(pages);
     if (pages['msc_cover_contacts_end'] === 1)
@@ -183,7 +184,7 @@ export async function buildPaginatedDocxMsc(
 ): Promise<Buffer> {
   let candidate = { ...input };
   let measured: Record<string, number> = {};
-  for (const height of [undefined, 104, 88, 72]) {
+  for (const height of [undefined, 88, 72, 56]) {
     candidate = {
       ...input,
       ...(height == null ? {} : { coverMaxHeightMm: height }),

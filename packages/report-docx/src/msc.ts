@@ -4,6 +4,7 @@ import { posix } from 'node:path';
 import Docxtemplater from 'docxtemplater';
 import PizZip from 'pizzip';
 import { enableDynamicToc } from '@naabsa/core/docx-toc';
+import { fitReportCover } from './cover';
 import { numberPagesAfterContents } from '@naabsa/core/docx-page-numbering';
 import {
   formatNumberWithDecimals,
@@ -1087,6 +1088,7 @@ export async function renderMsc(input: DocxInputMsc, template: Buffer): Promise<
   fillTimeLog(doc, input);
   normalizeTimeLogPadding(doc);
   zip.file('word/document.xml', xmlTools.xml2str(doc));
+  fitReportCover(zip);
   // Cover/Contents are counted but unnumbered; section 1 shows page 3.
   return enableDynamicToc(
     numberPagesAfterContents(

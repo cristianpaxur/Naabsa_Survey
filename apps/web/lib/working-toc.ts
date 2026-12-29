@@ -1,4 +1,5 @@
 import 'server-only';
+import { stabilizeReportCover } from '@naabsa/report-docx/cover';
 import { randomUUID } from 'node:crypto';
 import { enableDynamicToc } from '@naabsa/core/docx-toc';
 import { numberPagesAfterContents } from '@naabsa/core/docx-page-numbering';
@@ -34,7 +35,7 @@ export async function prepareWorkingToc(
       'Não foi possível preparar o índice do documento. Tente abrir novamente.',
     );
   const original = Buffer.from(await source.data.arrayBuffer());
-  const updated = enableDynamicToc(numberPagesAfterContents(original));
+  const updated = enableDynamicToc(numberPagesAfterContents(stabilizeReportCover(original)));
   if (updated === original) return;
   if (report.working_docx_revision === undefined)
     throw new Error('Revisão do documento indisponível.');

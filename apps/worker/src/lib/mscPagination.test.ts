@@ -71,7 +71,7 @@ describe('MSC pagination', () => {
     const fitted = await fitMscCoverContacts(original, measure);
     expect(height(fitted.docx)).toBe(88 * 36000);
     expect(fitted.pages).toEqual(tocPages);
-    expect(measure).toHaveBeenCalledTimes(3);
+    expect(measure).toHaveBeenCalledTimes(2);
     const before = new PizZip(original),
       after = new PizZip(fitted.docx);
     expect(after.file('word/document.xml')!.asText()).toContain(crop);

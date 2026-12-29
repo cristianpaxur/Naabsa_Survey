@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./cover": "./src/cover.ts",
     "./draft": "./src/draft.ts",
     "./msc": "./src/msc.ts",
     "./bqs": "./src/bqs.ts",

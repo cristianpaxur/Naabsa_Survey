@@ -4,6 +4,7 @@ import type ExcelJS from 'exceljs';
 import Docxtemplater from 'docxtemplater';
 import ImageModule from 'docxtemplater-image-module-free';
 import PizZip from 'pizzip';
+import { fitReportCover } from './cover';
 import { numberPagesAfterContents } from '@naabsa/core/docx-page-numbering';
 import {
   addBqsPhotoBookmarks,
@@ -651,6 +652,7 @@ export async function renderBqs(input: DocxInputBqs, template: Buffer): Promise<
   );
   rendered.render(values);
   addBqsPhotoBookmarks(rendered.getZip());
+  fitReportCover(rendered.getZip());
   // Cover/Contents are counted but unnumbered; section 1 shows page 3.
   return numberPagesAfterContents(
     rendered.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' }),

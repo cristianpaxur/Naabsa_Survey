@@ -1,4 +1,5 @@
 import 'server-only';
+import { stabilizeReportCover } from '@naabsa/report-docx/cover';
 import { randomUUID } from 'node:crypto';
 import { type NextRequest, NextResponse } from 'next/server';
 import { authWopi, canPutFile, currentLock, BUCKET } from '@/lib/wopi/host';
@@ -84,7 +85,7 @@ export async function POST(
     return new NextResponse(null, { status: 503 });
   try {
     const original = Buffer.from(await previous.data.arrayBuffer());
-    body = preserveBqsFonts(body, original);
+    body = stabilizeReportCover(preserveBqsFonts(body, original));
     // O fechamento pode chegar depois da prévia. Uma segunda revisão só de
     // estatísticas invalidaria o recibo do Word que o operador conferiu.
     const exitSave = req.headers.get('x-cool-wopi-isexitsave') ?? req.headers.get('x-lool-wopi-isexitsave');
@@ -96,7 +97,7 @@ export async function POST(
     }
   } catch {
     console.error(
-      '[wopi] Unable to preserve the document fonts. Revision not published.',
+      '[wopi] Unable to prepare the saved document. Revision not published.',
     );
     return new NextResponse(null, { status: 500 });
   }
