@@ -374,6 +374,20 @@ describe('MSC — trava com a planilha real', () => {
     expect(() => assertClientModelDocument(docx, 'msc', conditions)).not.toThrow();
   });
 
+  it.each(['logbook', 'VRS'])('exige a frase correta para atualização só de %s', async (record) => {
+    const { data, build } = await report('msc', null, COMPLETE.msc);
+    const { docx, conditions } = await build({
+      ...data,
+      logbook_updated: record === 'logbook' ? 'Yes' : 'No',
+      vrs_updated: record === 'VRS' ? 'Yes' : 'No',
+    });
+    assertClientModelDocument(docx, 'msc', conditions);
+    expect(documentParagraphs(docx).some(p => p.text.includes(`the ${record} was updated`))).toBe(true);
+    const other = record === 'logbook' ? 'vrs_only' : 'logbook_only';
+    expect(() => assertClientModelDocument(docx, 'msc', ['sludge', 'records_updated', other]))
+      .toThrow('was updated');
+  });
+
   it('aceita apenas as ausências opcionais do MSC e exibe N/A com divisor zero', async () => {
     const optional = [
       'purifier_temp', 'purifier_flow', 'purifier_bowl_freq', 'temp_storage_infrared',

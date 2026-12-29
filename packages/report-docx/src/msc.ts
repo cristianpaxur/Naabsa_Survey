@@ -655,8 +655,10 @@ export function mscModelConditions(data: Record<string, FieldValue>): string[] {
   if (percentageNotApplicable(data)) conditions.push('percentage_not_applicable');
   if (affirmative(data['last_attendance'])) conditions.push('last_attendance');
   if (!isMscRobOnly(data)) conditions.push('sludge');
-  if (affirmative(data['logbook_updated']) || affirmative(data['vrs_updated']))
-    conditions.push('records_updated');
+  const logbook = affirmative(data['logbook_updated']);
+  const vrs = affirmative(data['vrs_updated']);
+  if (logbook || vrs) conditions.push('records_updated');
+  if (logbook !== vrs) conditions.push(logbook ? 'logbook_only' : 'vrs_only');
   return conditions;
 }
 function optionalSections(doc: XmlDocument, input: DocxInputMsc): void {

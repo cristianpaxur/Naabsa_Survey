@@ -170,6 +170,10 @@ const MSC_MEASUREMENT: Record<number, string> = {
 
 function mscParagraph(paragraph: ModelParagraph, active: Set<string>): ModelParagraph {
   const { source, text } = paragraph;
+  if (source === 155 && active.has('logbook_only') !== active.has('vrs_only')) {
+    const record = active.has('logbook_only') ? 'logbook' : 'VRS';
+    return { ...paragraph, text: text.replace('logbook and VRS were', `${record} was`) };
+  }
   if (source === 194 && active.has('unreported_last_discharge_date'))
     return { ...paragraph, text: 'Period: Start date not reported, up to {*} {*}, {*} .' };
   if (source === 207 && active.has('percentage_not_applicable'))
