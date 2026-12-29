@@ -101,3 +101,45 @@ export function restoreMscMeasurements(
   }
   return result;
 }
+
+// Mesmo mapa da migração 0026. Apenas o conjunto original completo de
+// endereços fixos pode ser relido sem alterar a definição salva do relatório.
+const sludgeSources = [
+  ['purifier_temp', 'K29', 'H29:H40', 'Temperature (°C)'],
+  ['purifier_flow', 'K30', 'H29:H40', 'Flow setting by each purifier (1 x 1,1m3)'],
+  ['purifier_bowl_freq', 'K31', 'H29:H40', 'Bowl disch freq. in minutes (60;120)'],
+  ['last_discharge_date', 'D27', 'B26:B36', 'Sludge - Last Disposal Date'],
+  ['last_discharge_quantity', 'D28', 'B26:B36', 'Sludge - Last Disposal'],
+  ['retained_after_last_discharge', 'D29', 'B26:B36', 'Sludge Retained Aft Last Disposal'],
+  ['sludge_generated_chief', 'D31', 'B26:B36', 'Sludge Production'],
+  ['consumption_chief', 'D32', 'B26:B36', 'Log book Consumption'],
+  ['sludge_rate_chief', 'D33', 'B26:B36', 'Sludge Rate Production'],
+  ['retained_surveyor', 'D37', 'B37:B52', 'Sludge ROB at berthing'],
+  ['sludge_generated_surveyor', 'D38', 'B37:B52', 'Sludge Production'],
+  ['consumption_surveyor', 'D39', 'B37:B52', 'Log book Consumption'],
+  ['sludge_difference_surveyor', 'D40', 'B37:B52', 'Difference btw logbook and FLM'],
+  ['sludge_rate_surveyor', 'D41', 'B37:B52', 'Sludge Rate Production'],
+  ['retained_after_discharge', 'D42', 'B37:B52', 'Sludge retained'],
+] as const;
+
+export function fixedSludgeSources(spec: ReportSpec): boolean {
+  return spec.report_type === 'msc' && sludgeSources.every(([key, cell]) => {
+    const f = spec.source.common.fields[key];
+    return f?.sheet === 'Sludge' && f.cell === cell && !f.row_anchor;
+  });
+}
+
+export function anchorSludgeSources(fields: Record<string, FieldDef | null>): void {
+  for (const [name, cell, range, expect] of sludgeSources) {
+    const f = fields[name];
+    if (f?.sheet !== 'Sludge' || f.cell !== cell || f.row_anchor) continue;
+    const aliases = name === 'purifier_bowl_freq' ? ['Bowl disch freq in minutes (60;120)'] : undefined;
+    fields[name] = { ...f, row_anchor: { range, expect, ...(aliases && { aliases }) } };
+  }
+}
+
+export function restoreSludgeSources(data: Record<string, FieldValue>, fresh: Record<string, FieldValue>): void {
+  for (const [key] of sludgeSources) {
+    if (fresh[key] != null) data[key] = fresh[key];
+  }
+}

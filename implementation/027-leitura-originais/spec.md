@@ -9,3 +9,4 @@ Conferir cada pendência da recuperação 026 na planilha vinculada ao relatóri
 | Summary B16 | Preservar a data se o modelo histórico esperava somente Yes ou No. | Manter a seleção de histórico sob controle do operador. |
 | Summary B33 e B34 | Corrigir a escala antiga apenas quando a notação decimal da fonte explica a diferença. | Respeitar intervenções do operador. |
 | Capa C19 do Draft | Distinguir um ano numérico com formato de data de uma data completa. | Usar o calendário do arquivo e a mesma leitura no editor e no Word. |
+| Sludge anterior à migração 0026 | Reconhecer o conjunto de 15 endereços originais e buscar os rótulos do quadro correspondente. | Não remapear definições personalizadas. Preservar a edição do operador. |

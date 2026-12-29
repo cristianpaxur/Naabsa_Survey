@@ -13,6 +13,7 @@
 import type ExcelJS from 'exceljs';
 import {
   ATTENDANCE_DATE, LONG_LOG, datedAttendance, longLogOnly, mscMeasurementFields,
+  fixedSludgeSources, anchorSludgeSources, restoreSludgeSources,
   needsMscMeasurements, restoreMscMeasurements,
 } from './msc-measurements';
 import { isDeliveryYear, deliveryYear } from './draft-delivery';
@@ -457,7 +458,7 @@ export function needsReportSourceRecovery(
   extracted: Record<string, FieldValue>,
 ): boolean {
   if (spec.report_type === 'msc') return possibleLegacyLightShip(extracted.light_ship) ||
-    needsMscMeasurements(extracted) ||
+    fixedSludgeSources(spec) || needsMscMeasurements(extracted) ||
     (supportsMscQuantities(spec) && !extracted[TWO_GRADES] &&
       (extracted.grade_2_surveyor === null || extracted.grade_3_surveyor === null)) ||
     (supportsCompactMsc(spec) && !extracted[MSC_COMPACT] && !extracted[LEGACY_LAYOUT_FIELD] &&
@@ -493,6 +494,7 @@ export function recoverReportSourceData(
     if (latest.issues.some(i => ['__sheet__', '__fingerprint__'].includes(i.field))) return recovered;
     const fresh = latest.data;
     const data = restoreMscMeasurements(workbook, recovered, fresh);
+    if (fixedSludgeSources(spec)) restoreSludgeSources(data, fresh);
     recoverQuantities(data, fresh);
     if (!fresh[MSC_COMPACT]) return data;
     data[MSC_COMPACT] = true;
@@ -680,6 +682,7 @@ function configuredFields(
   const twoGrades = data?.[TWO_GRADES] === true;
   const legacyFields = legacyLayout ? spec.source.legacy_layout?.fields : undefined;
   const fields = { ...spec.source.common.fields, ...legacyFields };
+  if (fixedSludgeSources(spec)) anchorSludgeSources(fields);
   if (compact && supportsCompactMsc(spec)) {
     for (const [name, cell] of Object.entries(compactCells)) {
       const field = fields[name];

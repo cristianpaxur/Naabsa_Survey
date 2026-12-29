@@ -138,3 +138,33 @@ describe('MSC · medições em planilhas anteriores', () => {
     expect(runExtraction(wb, spec).issues).toContainEqual(expect.objectContaining({ field: '__fingerprint__' }));
   });
 });
+
+describe('MSC · modelo anterior à migração 0026', () => {
+  it('busca os rótulos em Sludge mesmo quando o relatório ainda usa posições fixas', async () => {
+    const { wb, spec } = await quantities();
+    const fields = spec.source.common.fields;
+    for (const f of Object.values(fields)) if (f?.sheet === 'Sludge') delete f.row_anchor;
+    const ws = wb.getWorksheet('Sludge')!;
+    for (const col of ['B', 'D']) {
+      for (const [from, to] of [[27, 28], [41, 42]] as const) {
+        const a = ws.getCell(col + from), b = ws.getCell(col + to);
+        const tmp = a.value;
+        a.value = b.value;
+        b.value = tmp;
+      }
+    }
+    ws.getCell('D41').value = 22;
+    ws.getCell('D42').value = 7;
+    const { data } = runExtraction(wb, spec);
+    expect(data).toMatchObject({ last_discharge_date: '2026-05-15', last_discharge_quantity: 50,
+      sludge_rate_surveyor: 7, retained_after_discharge: 22 });
+    const old = { sludge_rate_surveyor: 22, retained_after_discharge: 7 };
+    expect(needsReportSourceRecovery(spec, null, old)).toBe(true);
+    const repaired = recoverReportSourceData(wb, spec, null, old);
+    expect(resolveReportData(spec, null, repaired, { retained_after_discharge: 0 }))
+      .toMatchObject({ sludge_rate_surveyor: 7, retained_after_discharge: 0 });
+    expect(fields.last_discharge_date?.row_anchor).toBeUndefined();
+    fields.last_discharge_date!.cell = 'F27';
+    expect(Object.fromEntries(collectFields(spec, null, data)).last_discharge_date?.row_anchor).toBeUndefined();
+  });
+});
