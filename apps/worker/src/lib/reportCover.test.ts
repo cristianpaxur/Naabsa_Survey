@@ -87,6 +87,46 @@ describe('Capa depois do salvamento nativo', () => {
       expect(stabilizeReportCover(saved)).toBe(saved);
     },
   );
+  it('ancora o sumário antigo que dependia só do espaço ocupado pela capa', () => {
+    const legacy = documentOf('Operador')
+      .replace(frame(5760000, 4320000), frame(3200000, 2400000))
+      .replace('<w:p><w:r><w:br w:type="page"/></w:r></w:p>', '');
+    for (const props of [
+      '',
+      '<w:pPr><w:pStyle w:val="NoSpacing"/><w:pageBreakBefore w:val="0"/><w:spacing w:after="0"/></w:pPr>',
+    ]) {
+      const input = packageOf(
+        legacy.replace(
+          paragraph('Contents'),
+          '<w:p>' + props + '<w:r><w:t>Contents</w:t></w:r></w:p>',
+        ),
+      );
+      const saved = stabilizeReportCover(input);
+      const body = getXml(saved);
+      expect(body.match(/<w:pageBreakBefore/g)).toHaveLength(1);
+      expect(body).not.toContain('w:val="0"');
+      expect(body).toContain('cy="2400000"');
+      expect(stabilizeReportCover(saved)).toBe(saved);
+    }
+  });
+  it('respeita quebras do Writer mesmo com espaço antes do sumário', () => {
+    const base = documentOf('Operador').replace(
+      frame(5760000, 4320000),
+      frame(3200000, 2400000),
+    );
+    for (const sep of [
+      '<w:pPr><w:pageBreakBefore/></w:pPr>',
+      '<w:pPr><w:sectPr/></w:pPr>',
+      '<w:r><w:br w:type="page"/></w:r>',
+    ]) {
+      const input = packageOf(
+        base
+          .replace('<w:r><w:br w:type="page"/></w:r>', sep)
+          .replace(paragraph('Contents'), '<w:p/>' + paragraph('Contents')),
+      );
+      expect(stabilizeReportCover(input)).toBe(input);
+    }
+  });
   it('refaz a medição BQS quando os contatos ainda excedem a capa', async () => {
     const b = packageOf(documentOf('Operador', 'bqs'));
     const heights: number[] = [];

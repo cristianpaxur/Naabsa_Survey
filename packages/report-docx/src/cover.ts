@@ -38,10 +38,53 @@ function coverLimit(table: XmlNode, msc: boolean): number {
   return Math.max(40, (msc ? 96 : 108) - extra * 5);
 }
 
-/** Change the dimensions of one identified cover image only. Never upscale. */
+// Older manually edited Words relied on a full first page. Shrinking the
+// picture can pull Contents back onto it. Writer may store a hard break in
+// an empty paragraph between the table and the heading, or in the heading.
+function anchorContents(gap: XmlNode[], contents: XmlNode): boolean {
+  if (gap.some((n) => n.nodeName !== 'w:p' || text(n))) return false;
+  if (
+    [...gap, contents].some(
+      (n) =>
+        all(n, 'w:sectPr').length ||
+        all(n, 'w:br').some((b) => b.getAttribute('w:type') === 'page') ||
+        all(n, 'w:pageBreakBefore').some(
+          (b) => !/^(0|false|off)$/i.test(b.getAttribute('w:val') ?? ''),
+        ),
+    )
+  )
+    return false;
+  const existing = all(contents, 'w:pageBreakBefore')[0];
+  if (existing) {
+    existing.setAttribute('w:val', '1');
+    return true;
+  }
+  const marker = xml.str2xml(
+    '<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:pPr><w:pageBreakBefore/></w:pPr></w:p>',
+  );
+  const props = Array.from(contents.childNodes).find(
+    (n) => n.nodeName === 'w:pPr',
+  );
+  if (!props) {
+    contents.insertBefore(
+      all(marker, 'w:pPr')[0]!,
+      contents.childNodes[0] ?? null,
+    );
+  } else {
+    const next = Array.from(props.childNodes).find(
+      (n) =>
+        n.nodeName.startsWith('w:') &&
+        !['w:pStyle', 'w:keepNext', 'w:keepLines'].includes(n.nodeName),
+    );
+    props.insertBefore(all(marker, 'w:pageBreakBefore')[0]!, next ?? null);
+  }
+  return true;
+}
+
+/** Keep the contacts on the cover and the index on its own page. Never upscale. */
 export function fitReportCover(zip: PizZip, measuredLimit?: number): boolean {
   const source = zip.file(part)?.asText();
-  if (!source?.includes('wp:extent')) return false;
+  if (!source?.includes('w:body')) return false;
   const doc = xml.str2xml(source);
   const body = all(doc, 'w:body')[0];
   if (!body) return false;
@@ -78,12 +121,17 @@ export function fitReportCover(zip: PizZip, measuredLimit?: number): boolean {
     !cover.some((n) => /^(?:draft|bunker quantity) survey$/i.test(text(n)))
   )
     return false;
+  const anchored = anchorContents(
+    blocks.slice(blocks.indexOf(tables[0]) + 1, contents),
+    blocks[contents]!,
+  );
+  if (anchored) zip.file(part, xml.xml2str(doc));
   const drawings = cover.flatMap((n) => all(n, 'w:drawing'));
   const drawing = drawings[0];
   if (drawings.length !== 1 || !drawing || !all(drawing, 'a:blip').length)
-    return false;
+    return anchored;
   const frame = all(drawing, 'wp:extent')[0];
-  if (!frame) return false;
+  if (!frame) return anchored;
   const width = Number(frame.getAttribute('cx')),
     height = Number(frame.getAttribute('cy'));
   const limit =
@@ -93,7 +141,7 @@ export function fitReportCover(zip: PizZip, measuredLimit?: number): boolean {
     ![width, height, limit].every((x) => Number.isFinite(x) && x > 0) ||
     height <= limit
   )
-    return false;
+    return anchored;
   const fittedWidth = String(Math.round((width * limit) / height));
   const transforms = all(drawing, 'a:xfrm').flatMap((n) => all(n, 'a:ext'));
   for (const size of [frame, ...transforms]) {
